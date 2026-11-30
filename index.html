@@ -3599,7 +3599,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-11-27-r403';
+const APP_VERSION = '2026-11-30-r404';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -4560,6 +4560,20 @@ bootApp();
 //     pour survivre d'un rafraîchissement à l'autre (35 s minimum). Toute écriture purge la clé
 //     immédiatement, et clearRenderCaches() vide tout.
 const _getInflight = new Map();
+// r404 — retient si la dernière lecture d'une clé a été REFUSÉE par une règle (cas normal d'un agent pour « config »).
+const _lecturesRefusees = {};
+// r404 — trace discrète quand le démarrage est lent ou qu'une liste est vide. Aucune alerte à l'écran :
+// si la règle Firestore n'autorise pas l'écriture, on ne dit rien (le message reste dans la console).
+const _diagFaits = {};
+function diagTrace(code, detail){
+  try{
+    console.warn('[diag]', code, detail || '');
+    if(_diagFaits[code]) return; _diagFaits[code] = true;
+    if(!firebaseReady || !db) return;
+    let qui = ''; try{ qui = (typeof currentAgent !== 'undefined' && currentAgent) || authPrenomConnecte || ''; }catch(e){}
+    db.collection('vortexnova_audit').add({ ts: Date.now(), dateStr: todayStr(), actor: 'Diagnostic', action: code, details: String(detail || '') + (qui ? ' — ' + qui : '') }).catch(function(){});
+  }catch(e){}
+}
 const _getRecent = new Map();
 const STORAGE_GET_TTL_MS = 3000;
 function storageForget(key){ _getRecent.delete(key); }
@@ -4569,8 +4583,10 @@ function storageForgetAll(){ _getRecent.clear(); }
 // trait pour trait à un mois sans contrat. On prévient une seule fois par session pour ne pas noyer
 // l'utilisateur sous les alertes quand le réseau tombe complètement.
 let lectureEchoueeSignalee = false;
-function signalerLectureEchouee(key, e){
+function signalerLectureEchouee(key, e, force){
   const code = (e && e.code) ? e.code : '';
+  // r404 — un agent n'a pas le droit de lire « config » (il lit la copie publique) : ce n'est pas une panne.
+  if(!force && key === 'config' && code === 'permission-denied') return;
   if(lectureEchoueeSignalee) return;
   lectureEchoueeSignalee = true;
   const raison = code === 'permission-denied'
@@ -4604,8 +4620,10 @@ async function storageGet(key, opts){
   const p = (async ()=>{
     try{
       const doc = await db.collection('vortexnova').doc(key).get();
+      _lecturesRefusees[key] = false;
       return doc.exists ? { key, value: doc.data().value } : null;
     }catch(e){
+      _lecturesRefusees[key] = !!(e && e.code === 'permission-denied');
       // 🐛 BUG CORRIGÉ — panne réseau, permission refusée ou clé malformée renvoyaient toutes `null`,
       // exactement comme un document inexistant. L'écran affichait donc « 0 contrat », « pas de
       // prime » sur des données de PAIE, sans le moindre signal. On continue de renvoyer null (tous
@@ -5194,8 +5212,11 @@ async function loadConfig(){
     // plus aucun mot de passe, et tout ce qui s'écrit ensuite part de ce vide. Une lecture refusée
     // (jeton pas encore prêt, coupure réseau d'une seconde) ne doit donc jamais être acceptée du
     // premier coup. On redemande, en contournant le mémo de lecture qui garderait le vide en cache.
+    const _t0Boot = Date.now();
     let res = await storageGet('config');
     for(let essai = 0; !(res && res.value) && essai < 4; essai++){
+      // r404 — un refus de règle (cas normal d'un agent) ne se règle pas en réessayant : un seul réessai de sécurité.
+      if(essai >= 1 && _lecturesRefusees['config'] === true) break;
       await new Promise(r => setTimeout(r, 400 + essai * 600));
       res = await storageGet('config', { fresh: true });
     }
@@ -5207,7 +5228,8 @@ async function loadConfig(){
       // agents, horaires, objectifs, barèmes — et rien de ce qui ne le regarde pas.
       res = await storageGet(CLE_CONFIG_PUBLIQUE);
     }
-    if(!(res && res.value)) console.error('Réglages illisibles après plusieurs tentatives — l\'app reste sur les valeurs par défaut.');
+    if(!(res && res.value)){ console.error('Réglages illisibles après plusieurs tentatives — l\'app reste sur les valeurs par défaut.'); try{ signalerLectureEchouee('config', { code: 'unavailable' }, true); }catch(e2){} diagTrace('config-illisible', 'aucune copie des réglages lisible'); }
+    else if(Date.now() - _t0Boot > 4000) diagTrace('demarrage-lent', 'lecture des réglages : ' + Math.round((Date.now() - _t0Boot) / 100) / 10 + ' s');
     if(res && res.value){
       const loaded = JSON.parse(res.value);
       config = Object.assign({}, config, loaded);
@@ -5244,6 +5266,7 @@ async function loadConfig(){
     }
   }catch(e){ /* defaults */ }
   populateAgentSelect();
+  try{ if(window.rdvRepeupler) window.rdvRepeupler(); }catch(e){}
   populateArenaAgentSelect();
   populateSupervisionAgentSelect();
   populateBackofficeAgentSelect();
@@ -43304,6 +43327,7 @@ async function forcerAffichage(id){
     noms = noms.filter(function(n){ return tous.indexOf(n) >= 0; });
     tous.forEach(function(n){ try{ if(isBackoffice(n) && noms.indexOf(n) < 0) noms.push(n); }catch(e){} });
     if(!noms.length) noms = tous.slice();
+    if(!noms.length){ ENERGIE = { t: 0, noms: null }; diagTrace('rdv-liste-vide', 'aucun agent connu au moment de la lecture'); return noms; }   // r404 : jamais de liste vide gardée en mémoire
     ENERGIE = { t: Date.now(), noms: noms }; return noms;
   }
 
@@ -43612,6 +43636,9 @@ async function forcerAffichage(id){
     peuplerSelect(); rendreAdmin();
   };
 
+  window.rdvRepeupler = function(){
+    try{ var sel = document.getElementById('rdvAgentSelect'); if(!sel || sel.offsetParent === null) return; ENERGIE.t = 0; peuplerSelect().then(function(){ rendre(); }).catch(function(){}); }catch(e){}
+  };
   window.rdvOnViewChange = function(view){
     if(view === 'rdv'){ peuplerSelect().then(function(){ rendre(); }); rendreAdmin(); }
   };
