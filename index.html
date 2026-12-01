@@ -3603,7 +3603,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-01-r407';
+const APP_VERSION = '2026-12-01-r408';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -26710,7 +26710,7 @@ async function renderSupervisionReel(){
           <span class="sv-chip">Assiduité <span class="tag ${(r.retardsCumules>=3 || (r.tier && r.tier.level>=3))?'late':(r.retardsCumules>=1?'warn':'ok')}">${r.tier ? r.tier.label : 'Aucun retard'}</span></span>
           ${salaireChip}
         </div>
-        ${(!isMe && comment) ? `<div class="sv-conseil ${r.dayContrats<=0?'zero':''}">💬 ${comment}</div>` : ''}
+        ${(!isMe && comment) ? `<div class="sv-conseil ${(r.points ? r.dayRealized : r.dayContrats)<=0?'zero':''}">💬 ${comment}</div>` : ''}
       </div>`;
     }));
     equipeCartesHtml = `<div class="sv-grid">${cartes.join('')}</div>
@@ -27062,6 +27062,7 @@ async function renderAgentPayTable(){
   }
   const now = nowMA();
   const year = now.getFullYear(), month = now.getMonth()+1;
+  const enP = ptsMois(year, month);
   const desiredObjs = await Promise.all(agentsReels().map(agent=>getMonthlyDesiredObjective(agent, year, month)));
   const totalWorkingDays = workingDaysInMonth(year, month);
   const elapsedWorkingDays = workingDaysElapsedInMonth();
@@ -27102,17 +27103,21 @@ async function renderAgentPayTable(){
     const fixedToDate = totalWorkingDays>0 ? Math.round(fixedFullMonth * (elapsedWorkingDays/totalWorkingDays)) : 0;
     const brutNote = (!isIndep && fixedFullMonth>0)
       ? `<div class="rm-hint">Brut fixe mois complet : <b style="color:var(--text);">${fixedFullMonth.toLocaleString('fr-FR')} DH</b> — à ce jour (${elapsedWorkingDays}/${totalWorkingDays}j) : <b style="color:var(--green);">${fixedToDate.toLocaleString('fr-FR')} DH</b></div>` : '';
+    const champPts = (cle, val, ph, unite, titre)=> `<div class="rm-lig"><span class="t">${titre}</span><span class="rm-num"><input data-pts-carte="${cle}" data-nom="${nom}" type="number" min="0" step="${cle === 'prix' ? 10 : 0.25}" value="${val ?? ''}" placeholder="${ph}"><span>${unite}</span></span></div>`;
     const blocFixe = `<div class="rm-bloc"><h4>🏦 Salaire fixe <span style="font-weight:600;color:var(--muted);font-size:11.5px;">(${princ ? 'son salaire se règle dans Énergies' : 'salaire de son produit principal : Prime'})</span></h4>${champ('baseSalary', p.baseSalary, 'DH / mois', 'Fixe par mois')}${champ('primeFixeMensuelle', p.primeFixeMensuelle, 'DH / mois', 'Prime fixe par mois')}${brutNote}</div>`;
     const blocAssid = `<div class="rm-bloc"><h4>✅ Assiduité</h4>${champ('primeAssiduite', p.primeAssiduite, 'DH', 'Prime si aucun retard ni absence')}</div>`;
-    const blocComm = `<div class="rm-bloc"><h4>💵 Commission / bonus assistance (Prime)</h4>${champ('perContract', p.perContract, 'DH', lockObjectif ? 'Par contrat fait (dès le 1er)' : 'Par contrat (après l\'objectif)')}${lockObjectifRow ? '' : champ('perContractBeforeObjectif', p.perContractBeforeObjectif, 'DH', 'Par contrat (avant l\'objectif)')}${lockObjectif ? '<div class="rm-hint">Sans objectif : payé dès le 1er contrat.</div>' : ''}</div>`;
-    const blocSup = (isSup || p.supervisorPrimePerContract) ? `<div class="rm-bloc"><h4>📊 Supervision — assistance (Prime)</h4>${champ('supervisorPrimePerContract', p.supervisorPrimePerContract, 'DH', 'Prime superviseur par contrat d\'équipe')}${isSup ? `<div class="rm-lig"><span class="t">Base de calcul (prime d'équipe + commission indépendants)</span><span class="rm-num"><select onchange="saveSupervisorBase('${agentKeySafe}', this.value)"><option value="brut" ${c.supervisorNet?'':'selected'}>Brut (retours de facturation non retirés)</option><option value="net" ${c.supervisorNet?'selected':''}>Net (retours de facturation retirés)</option></select></span></div>` : ''}${supervisorPaliersHtml(agent, agentKeySafe, 'assistance', 'contrats équipe')}</div>`
-      + (isSup ? `<div class="rm-hint" style="margin:6px 0 0;">⚡ La commission de supervision sur l'<b>énergie</b> de l'équipe (tarif de départ et paliers) se règle dans l'onglet <b>🟢 ILEK</b>.</div>` : '')
+    const blocComm = enP
+      ? `<div class="rm-bloc"><h4>💵 Prix du point</h4>${champPts('prix', (config.pointsPrixAgent || {})[agent], ptsPrixGeneral(), 'DH', lockObjectif ? 'Par point (dès le 1er)' : 'Par point au-delà de l\'objectif')}<div class="rm-hint">Vide = prix général (${ptsPrixGeneral()} DH).</div></div>`
+      : `<div class="rm-bloc"><h4>💵 Commission / bonus assistance (Prime)</h4>${champ('perContract', p.perContract, 'DH', lockObjectif ? 'Par contrat fait (dès le 1er)' : 'Par contrat (après l\'objectif)')}${lockObjectifRow ? '' : champ('perContractBeforeObjectif', p.perContractBeforeObjectif, 'DH', 'Par contrat (avant l\'objectif)')}${lockObjectif ? '<div class="rm-hint">Sans objectif : payé dès le 1er contrat.</div>' : ''}</div>`;
+    const blocSup = (isSup || p.supervisorPrimePerContract) ? `<div class="rm-bloc"><h4>📊 ${enP ? 'Supervision' : 'Supervision — assistance (Prime)'}</h4>${enP ? '<div class="rm-hint">Les tranches et montants se règlent dans l\'onglet « 🧮 Points ».</div>' : champ('supervisorPrimePerContract', p.supervisorPrimePerContract, 'DH', 'Prime superviseur par contrat d\'équipe')}${isSup ? `<div class="rm-lig"><span class="t">Base de calcul (prime d'équipe + commission indépendants)</span><span class="rm-num"><select onchange="saveSupervisorBase('${agentKeySafe}', this.value)"><option value="brut" ${c.supervisorNet?'':'selected'}>Brut (retours de facturation non retirés)</option><option value="net" ${c.supervisorNet?'selected':''}>Net (retours de facturation retirés)</option></select></span></div>` : ''}${enP ? '' : supervisorPaliersHtml(agent, agentKeySafe, 'assistance', 'contrats équipe')}</div>`
+      + (isSup && !enP ? `<div class="rm-hint" style="margin:6px 0 0;">⚡ La commission de supervision sur l'<b>énergie</b> de l'équipe (tarif de départ et paliers) se règle dans l'onglet <b>🟢 ILEK</b>.</div>` : '')
       : '';
     const objVise = `<div class="rm-lig"><span class="t">Objectif visé ce mois (choisi par l'agent)</span><span class="rm-num"><input type="number" min="0" step="${ptsMois(year, month) ? 0.25 : 1}" value="${desiredObj || ''}" placeholder="—" title="Objectif visé par l'agent lui-même — tu peux aussi le régler ici à sa place" onchange="adminSetDesiredObjective('${agentKeySafe}', ${year}, ${month}, this.value)"><span>${ptsMois(year, month) ? 'points' : 'contrats'}</span></span></div>`;
-    const avisPoints = ptsMois(year, month) ? '<div class="rm-hint" style="margin:0 0 6px;color:var(--amber);">🧮 Depuis le 1er décembre, l\'objectif minimum, le prix du point et la commission se règlent dans l\'onglet « Points ». Les cases « objectif minimum » et « par contrat » ne servent plus que pour les mois d\'avant.</div>' : '';
     const blocObj = lockObjectifRow
       ? `<div class="rm-bloc"><h4>🎯 Objectif</h4><div class="rm-hint" style="margin:0 0 6px;">Pas d'objectif obligatoire (${esc2(profil.replace(/^[^ ]+ /,''))}). Ça se change dans l'onglet 👥 Statuts.</div>${objVise}</div>`
-      : `<div class="rm-bloc"><h4>🎯 Objectif</h4>${avisPoints}${champ('objectifMensuel', p.objectifMensuel, 'contrats', 'Objectif minimum')}${objVise}${champ('primeObjectifJour', p.primeObjectifJour, 'DH', 'Prime si l\'objectif est atteint')}${champ('primeExtraContrat', p.primeExtraContrat, 'DH', 'Bonus par contrat au-delà')}</div>`;
+      : enP
+      ? `<div class="rm-bloc"><h4>🎯 Objectif</h4>${champPts('obj', (config.pointsObjectifs || {})[agent], 'aucun', 'points', 'Objectif minimum')}${objVise}${champ('primeObjectifJour', p.primeObjectifJour, 'DH', 'Prime si l\'objectif est atteint')}</div>`
+      : `<div class="rm-bloc"><h4>🎯 Objectif</h4>${champ('objectifMensuel', p.objectifMensuel, 'contrats', 'Objectif minimum')}${objVise}${champ('primeObjectifJour', p.primeObjectifJour, 'DH', 'Prime si l\'objectif est atteint')}${champ('primeExtraContrat', p.primeExtraContrat, 'DH', 'Bonus par contrat au-delà')}</div>`;
     const blocRet = `<div class="rm-bloc"><h4>↩️ Retours</h4>${champ('returnCost', p.returnCost, 'DH', 'Coût d\'un retour', p.returnCost)}<div class="rm-hint">Vide = valeur par défaut de Facturation &amp; Paie. Le diviseur ÷3 / ÷2 / 1:1 est appliqué automatiquement.</div></div>`;
     let reglages;
     if(isIndep) reglages = blocComm + blocRet + blocObj + `<details class="rm-more"><summary style="font-weight:600;color:var(--muted);">Autres montants (rarement utilisés)</summary>${blocFixe}${blocAssid}${blocSup}</details>`;
@@ -27133,11 +27138,16 @@ async function renderAgentPayTable(){
     if(princ){
       actuel = seule ? '⚡ <b>Énergie uniquement</b> : aucun montant Prime ne compte, tout se règle dans l\'onglet Énergies.' : `⚡ Produit principal : <b>énergie</b> (salaire et objectif dans l'onglet Énergies)<br>🔵 Assistances en bonus : <b>${Math.round(apresT)} DH par assistance</b>, dès la 1re, sans objectif ni palier`;
     }
+    if(enP){
+      const salaire = princ ? '🏦 Son salaire fixe se règle dans l\'onglet <b>🟢 ILEK</b>.'
+        : `🏦 ${fixeEff > 0 ? `Salaire fixe : <b>${fixeEff.toLocaleString('fr-FR')} DH / mois</b>` : 'Pas de salaire fixe'}${assidEff > 0 ? ` · assiduité : <b>${assidEff} DH</b>` : ''}`;
+      actuel = (decActive ? '🔍 <b>En découverte</b>' : ptsSituationCarte(agent, year, month, faitObj[agent] != null ? { realized: faitObj[agent] } : null)) + '<br>' + salaire;
+    }
     const dirtyP = princ ? CH_PRIME_ENER.concat(seule ? ['perContract'] : []).filter(f=> !(f === 'primeObjectifJour' && ptsAujourdhui()) && c[f] !== undefined && c[f] !== '') : [];
     const sEn = ilekSalaireDe(agent);
     const dirtyI = !princ ? Object.keys(sEn).filter(f=> Number(sEn[f]) > 0) : [];
     const warnP = (dirtyP.length || dirtyI.length) ? `<div style="margin-top:8px;font-size:12.5px;background:rgba(229,168,61,.12);border:1px solid rgba(229,168,61,.5);border-radius:10px;padding:8px 10px;">⚠️ <b>Attention :</b> il y a ${princ ? 'des montants dans PRIME' : 'un salaire dans ILEK'}, <b>non pris en compte</b> dans sa paie (son produit principal est ${princ ? "l'énergie" : "l'assistance"}). <button type="button" class="ct-btn nc" onclick="toutMettreAZero('${agentKeySafe}')">🧹 Tout mettre à zéro</button></div>` : '';
-    const encadre = archived ? '' : `<div style="margin-top:10px;font-size:13px;line-height:1.55;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.35);border-radius:10px;padding:8px 10px;"><b>Actuellement</b> <span style="color:var(--muted);font-size:11.5px;">— ${princ ? 'énergie' : 'assistance (Prime)'}</span><br>${actuel}</div>${warnP}`;
+    const encadre = archived ? '' : `<div style="margin-top:10px;font-size:13px;line-height:1.55;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.35);border-radius:10px;padding:8px 10px;"><b>Actuellement</b> <span style="color:var(--muted);font-size:11.5px;">— ${enP ? (princ ? 'profil énergie, en points' : 'profil assistance, en points') : (princ ? 'énergie' : 'assistance (Prime)')}</span><br>${actuel}</div>${warnP}`;
     const carte = `<div class="rm-card ${type==='old'?'old':''} ${type==='ind'?'ind':''} ${type==='bo'?'bo':''}">
       <div class="rm-nom"><span>${nom}</span><span class="rm-chip">${esc2(profil)}</span></div>
       <div class="rm-amt" data-amt="${nom}" data-arch="${archived?1:0}">${archived ? '' : '<div class="rm-mut rm-wait" style="margin-top:8px;">⏳ calcul du mois…</div>'}</div>${encadre}
@@ -27168,11 +27178,13 @@ async function rmRemplirMontants(year, month){
     try{ pm = await dedans(getPayrollMonth(year, month), 120000); } finally { clearInterval(tic); }
     console.log('[Rémunération] calcul du mois en', Math.round((Date.now()-t0)/100)/10, 's');
     const det = {}; (pm.details || []).forEach(d=>{ det[d.agent] = d; });
+    const etats = {};
+    if(ptsMois(year, month)) await Promise.all(zones.map(async z=>{ const a = dec(z.dataset.amt); try{ etats[a] = await monthlyObjectifStatus(a, year, month); }catch(e){ console.warn('rm points', a, e); } }));
     zones.forEach(z=>{
       const agent = dec(z.dataset.amt), d = det[agent];
       if(!d){ z.innerHTML = '<div class="rm-mut" style="margin-top:8px;">Pas de calcul pour ce mois.</div>'; return; }
       const p = getAgentPay(agent, year, month);
-      z.innerHTML = '<div class="rm-big">'+Math.round(d.total).toLocaleString('fr-FR')+' DH <small>net Prime — estimation fin de mois</small></div>'+rmBarre(d,p)+'<div class="rm-ilek"></div><div class="rm-est"><span class="rm-mut">📉 estimation des retours…</span></div>';
+      z.innerHTML = '<div class="rm-big">'+Math.round(d.total).toLocaleString('fr-FR')+' DH <small>'+(ptsMois(year, month) ? 'net — estimation fin de mois' : 'net Prime — estimation fin de mois')+'</small></div>'+(ptsMois(year, month) ? rmBarrePoints(etats[agent]) : rmBarre(d,p))+'<div class="rm-ilek"></div><div class="rm-est"><span class="rm-mut">📉 estimation des retours…</span></div>';
       z._d = d;
     });
   }catch(e){
@@ -27182,7 +27194,7 @@ async function rmRemplirMontants(year, month){
   }
   // Ilek (montant séparé), agent par agent, seulement s'il y a des contrats Ilek
   try{
-    if(typeof window.ilekDuMois === 'function'){
+    if(typeof window.ilekDuMois === 'function' && !ptsMois(year, month)){
       for(const z of zones){
         if(!document.body.contains(z) || !z._d) continue;
         const il = await dedans(window.ilekDuMois(dec(z.dataset.amt), mv(year,month)), 15000).catch(()=>null);
@@ -27223,12 +27235,18 @@ async function rmRemplirMontants(year, month){
       const mr = recents[0], vr = mr ? g(mr, 'v') : 0, xr = mr ? g(mr, 'x') : 0;
       h.innerHTML = '📉 Retours, mois par mois : ' + bonnesA.map((m, i)=> nomP(m) + ' <b>' + pc(g(m, 'r'), g(m, 'v')) + '</b>' + (i === 0 ? ' (retenus en ' + nomP(rsAjoute(m, 2)) + ')' : '')).join(' · ')
         + '<br>↪️ Rétractations, mois par mois : ' + recents.map(m=> nomP(m) + ' <b>' + pc(g(m, 'x'), g(m, 'x') + g(m, 'v')) + '</b>').join(' · ')
-        + '<div class="rm-hint">Retours attendus ce mois : ~' + attendus + ' (prévision selon les statistiques de l\'agent)' + (reste>0 && cout>0 ? ' → paie estimée après retours : <b>'+Math.round(d.total - reste*cout).toLocaleString('fr-FR')+' DH</b>' : '') + '.</div>';
+        + '<div class="rm-hint">Retours attendus ce mois : ~' + attendus + ' (prévision selon les statistiques de l\'agent)' + (!ptsMois(year, month) && reste>0 && cout>0 ? ' → paie estimée après retours : <b>'+Math.round(d.total - reste*cout).toLocaleString('fr-FR')+' DH</b>' : '') + '.</div>';
     });
   }catch(e){
     console.warn('rm estimation', e);
     zones.forEach(z=>{ const h = z.querySelector('.rm-est'); if(h) h.innerHTML = '<span class="rm-mut">Estimation des retours indisponible.</span>'; });
   }
+}
+function rmBarrePoints(st){
+  if(!st) return '<div class="rm-mut" style="margin-top:6px;">Points indisponibles.</div>';
+  if(st.isIndep || !(st.objectif > 0)) return '<div class="rm-mut" style="margin-top:6px;">' + ptsTexte(st.realized) + ' point(s) ce mois</div>';
+  const pc = Math.min(100, Math.round(100 * st.realized / st.objectif)), ok = st.realized >= st.objectif;
+  return '<div class="rm-bar"><i style="width:' + pc + '%"></i></div><div class="rm-mut">' + ptsTexte(st.realized) + ' point(s) sur ' + ptsTexte(st.objectif) + ' — <b style="color:' + (ok ? 'var(--green)' : 'var(--amber)') + ';">' + (ok ? 'atteint' : 'encore ' + ptsTexte(st.remaining)) + '</b></div>';
 }
 function rmBarre(d, p){
   if(!p.isIndep && !p.noObjectif && (p.objectifMensuel||0) > 0){
@@ -27672,6 +27690,49 @@ function ptsObjectifAgent(agent, year, month){
   return f >= 1 ? base : Math.max(0.25, Math.round(base * f * 4) / 4);
 }
 
+// ═══ r408 — Cartes ILEK et PRIME en points : réglage direct depuis la carte ═══
+async function ptsCarteRegler(agent, quoi, val){
+  if(!configPriveeChargee){ showToast('Enregistrement impossible sur cette session : connecte-toi en administrateur.', 'warn', 5000); return; }
+  const t = String(val).replace(',', '.').trim(), n = Number(t), vide = t === '' || !(n >= 0);
+  if(quoi === 'prime'){
+    const pc = getProdConfig(); pc.agentPay = pc.agentPay || {}; pc.agentPay[agent] = pc.agentPay[agent] || {};
+    if(vide) delete pc.agentPay[agent].primeObjectifJour; else pc.agentPay[agent].primeObjectifJour = n;
+    if(Object.keys(pc.agentPay[agent]).length === 0) delete pc.agentPay[agent];
+  } else {
+    const cle = quoi === 'prix' ? 'pointsPrixAgent' : 'pointsObjectifs', o = Object.assign({}, config[cle]);
+    if(vide) delete o[agent]; else o[agent] = n;
+    config[cle] = o;
+  }
+  await saveConfigSilent();
+  try{ logAudit('Admin', 'Points ' + agent + ' : ' + quoi + ' = ' + val, ''); }catch(e){}
+  showToast('✅ Réglage enregistré', 'ok');
+  ptsCartesActualiser();
+}
+function ptsCartesActualiser(){
+  [()=>renderAgentPayTable(), ()=>ptsRendre(), ()=>window.remuIlekRendre && window.remuIlekRendre(), ()=>renderProdAdmin(), ()=>renderPayrollSummary(true), ()=>renderNetBalance(true)]
+    .forEach(f=>{ try{ f(); }catch(e){ console.warn('actualisation points', e); } });
+}
+// Cases « objectif en points » et « prix du point » des cartes PRIME (enregistrées par le bouton de la page).
+function ptsCollecterCartes(){
+  document.querySelectorAll('#agentPayTable input[data-pts-carte]').forEach(i=>{
+    const cle = i.dataset.ptsCarte === 'prix' ? 'pointsPrixAgent' : 'pointsObjectifs', a = i.dataset.nom;
+    const t = String(i.value).replace(',', '.').trim(), o = Object.assign({}, config[cle]);
+    if(t === '' || !(Number(t) >= 0)) delete o[a]; else o[a] = Number(t);
+    config[cle] = o;
+  });
+}
+// Phrase « Actuellement » : ce qui compte vraiment dans la paie d'un mois en points.
+function ptsSituationCarte(agent, year, month, st){
+  const pay = getAgentPay(agent, year, month), prix = ptsTexte(ptsPrixAgentDe(agent));
+  if(pay.isIndep || pay.noObjectif) return `💵 <b>Sans objectif</b> : <b>${prix} DH par point</b>, dès le 1er`;
+  const obj = ptsObjectifAgent(agent, year, month);
+  if(!(obj > 0)) return '⚠️ <b>Aucun objectif en points saisi</b> : aucune commission ni prime d\'objectif n\'est calculée.';
+  const fait = st ? Number(st.realized) || 0 : null;
+  const etat = fait == null ? '' : (fait >= obj ? ' — <span style="color:var(--green);">✔ objectif atteint</span>' : ` — <span style="color:var(--muted);">non atteint (${ptsTexte(fait)} / ${ptsTexte(obj)})</span>`);
+  const prime = Math.round(Number(pay.primeObjectifJour) || 0);
+  return `🎯 Objectif : <b>${ptsTexte(obj)} points</b>${etat}<br>🏆 Prime d'objectif : <b>${prime} DH</b>${prime > 0 ? ' (si atteint)' : ''}<br>💵 Au-delà : <b>${prix} DH par point</b> (rien avant l'objectif)`;
+}
+
 // ═══ r406 — RÉGLAGES DES POINTS (à partir de décembre 2026) + calculateur ═══
 function ptsPrixGeneral(){ const n = config.pointsPrix === '' || config.pointsPrix == null ? NaN : Number(config.pointsPrix); return n >= 0 ? n : 200; }
 function ptsNombre(id){ const e = document.getElementById(id); const n = e ? parseFloat(String(e.value).replace(',', '.')) : NaN; return n >= 0 ? n : 0; }
@@ -27793,6 +27854,7 @@ async function saveProdConfig(){
   pc.daysPerWeek = parseInt(document.getElementById('prodDaysWeek').value) || 5;
   // pc.daysPerMonth n'est plus réglable manuellement : recalculé automatiquement à chaque appel de getProdConfig()
   collectAgentPayFromUI();
+  ptsCollecterCartes();
 
   const bossCommissionEl = document.getElementById('cfgBossCommission');
   if(bossCommissionEl){
@@ -27807,6 +27869,7 @@ async function saveProdConfig(){
 
   await saveConfigSilent();
   logAudit('Admin', 'Réglages rémunération / paie modifiés', '');
+  try{ ptsRendre(); window.remuIlekRendre && window.remuIlekRendre(); }catch(e){}
   const note = document.getElementById('prodSaveNote');
   note.textContent = 'Enregistré ✓';
   setTimeout(()=>note.textContent='', 2000);
@@ -42401,6 +42464,52 @@ async function renderAssistanceHistory(){
     return '<div style="margin-top:8px;font-size:12.5px;background:rgba(229,168,61,.12);border:1px solid rgba(229,168,61,.5);border-radius:10px;padding:8px 10px;">⚠️ <b>Attention :</b> il y a un salaire dans ILEK (' + l.join(', ') + '), <b>non pris en compte</b> dans sa paie, car son produit principal est l\'assistance. ' +
       '<button type="button" class="ct-btn nc" data-n="' + esc(n) + '" onclick="toutMettreAZero(this.getAttribute(\'data-n\'))">🧹 Tout mettre à zéro</button></div>';
   }
+  // r408 — Carte ILEK d'un mois en points : seuls les réglages qui comptent dans la paie sont montrés.
+  function adIlekCartePts(n, d, an, mo, nombre, lig){
+    var princ = isEnergiePrincipal(n), sal = ilekSalaireDe(n), pay = {}; try{ pay = getAgentPay(n, an, mo) || {}; }catch(e){}
+    var sansObj = !!(pay.isIndep || pay.noObjectif);
+    var fixe = Math.round(pay.baseSalary || 0), assid = Math.round(pay.primeAssiduite || 0), prFx = Math.round(pay.primeFixeMensuelle || 0);
+    var salaire = '🏦 ' + (fixe > 0 ? 'Salaire fixe : <b>' + fixe.toLocaleString('fr-FR') + ' DH / mois</b>' : 'Pas de salaire fixe') + (assid > 0 ? ' · assiduité : <b>' + assid + ' DH</b>' : '') + (prFx > 0 ? ' · prime fixe mensuelle : <b>' + prFx + ' DH</b>' : '');
+    var situation = princ ? '<span data-pts-etat="' + esc(n) + '">' + ptsSituationCarte(n, an, mo, null) + '</span><br>' + salaire + ' <span style="color:var(--muted);">(profil Énergie)</span>'
+      : '📋 Profil assistance : son objectif, son prix du point et son salaire se règlent dans l\'onglet <b>🔵 PRIME</b>. Ses énergies comptent dans ses points.';
+    var cases = '';
+    if(princ){
+      var regler = function(quoi){ return 'ptsCarteRegler(this.getAttribute(\'data-n\'), \'' + quoi + '\', this.value)'; };
+      var obj = (config.pointsObjectifs || {})[n], prix = (config.pointsPrixAgent || {})[n], c = ((getProdConfig().agentPay || {})[n]) || {};
+      cases = '<div class="rm-bloc"><h4>🎯 Objectif et points</h4>' +
+          (sansObj ? '' : lig('Objectif minimum du mois', nombre(regler('obj'), n, obj != null ? obj : '', 'aucun', 80, 0.25, 'points')) +
+            lig('Prime si l\'objectif est atteint', nombre(regler('prime'), n, c.primeObjectifJour != null ? c.primeObjectifJour : '', Math.round(pay.primeObjectifJour || 0), 90, 50, 'DH'))) +
+          lig(sansObj ? 'Prix du point (dès le 1er)' : 'Prix du point au-delà', nombre(regler('prix'), n, prix != null ? prix : '', ptsPrixGeneral(), 80, 10, 'DH')) +
+          '<div class="rm-hint">Ce sont les mêmes réglages que dans les onglets « Points » et « PRIME ».</div></div>' +
+        '<div class="rm-bloc"><h4>🏦 Salaire et assiduité <span style="font-weight:600;color:var(--muted);font-size:11.5px;">(profil Énergie)</span></h4>' +
+          [['baseSalary', 'Salaire fixe par mois', 0], ['primeAssiduite', 'Prime d\'assiduité', 0], ['primeFixeMensuelle', 'Prime fixe mensuelle extra', Math.round((config.ilekSalaireDefaut && config.ilekSalaireDefaut.primeFixeMensuelle) || 0)]].map(function(x){
+            return lig(x[1], nombre('adIlekPay(\'' + x[0] + '\', this.value, this.getAttribute(\'data-n\'))', n, (sal[x[0]] !== undefined && sal[x[0]] !== '') ? sal[x[0]] : '', x[2], 90, 50, 'DH'));
+          }).join('') + '<div class="rm-hint">Case vide = 0 DH (la prime fixe extra vide reprend le montant par défaut).</div></div>';
+    }
+    var ventes = d ? d.contrats + ' contrat' + (d.contrats > 1 ? 's' : '') + ' · ' + d.energies + ' énergie' + (d.energies > 1 ? 's' : '') + ' · ' + d.retoursEnergies + ' retour' + (d.retoursEnergies > 1 ? 's' : '') : '';
+    var taux = (adIlek.taux && adIlek.taux[n] && adIlek.taux[n].mois && adIlek.taux[n].mois.length) ? adIlek.taux[n].mois.map(function(z){ return esc(z.nom) + ' <b>' + (z.p != null ? z.p + ' %' : '—') + '</b>'; }).join(' · ') : '—';
+    return '<div class="rm-card" style="border-top-color:#16a34a;">' +
+      '<div class="rm-nom"><span>' + esc(n) + '</span><span class="rm-chip">' + (princ ? '⚡ Profil Énergie' : '📋 Profil assistance') + '</span></div>' +
+      '<div class="rm-amt"><div class="rm-big"><span data-pts-mois="' + esc(n) + '">…</span> <small>points ce mois (toutes ses ventes)</small></div>' +
+      '<div class="rm-mut" style="margin-top:4px;">' + ventes + '</div>' +
+      '<div class="rm-mut" style="margin-top:4px;">📉 Retours énergie, mois par mois : ' + taux + '</div></div>' +
+      '<div style="margin-top:10px;font-size:13px;line-height:1.55;background:rgba(22,163,74,.08);border:1px solid rgba(22,163,74,.35);border-radius:10px;padding:8px 10px;"><b>Actuellement</b><br>' + situation + '</div>' +
+      (cases ? '<details><summary>⚙️ Montants de ' + esc(n) + '</summary>' + cases + '</details>' : '') + '</div>';
+  }
+  // Les points du mois se calculent après l'affichage, carte par carte.
+  async function adIlekRemplirPoints(host){
+    var an = Number(String(adIlek.mois).slice(0, 4)), mo = Number(String(adIlek.mois).slice(5, 7));
+    var zones = Array.from(host.querySelectorAll('[data-pts-mois]'));
+    for(var i = 0; i < zones.length; i++){
+      var z = zones[i], n = z.getAttribute('data-pts-mois');
+      try{
+        var st = await monthlyObjectifStatus(n, an, mo);
+        z.textContent = ptsTexte(st.realized);
+        var e = z.closest('.rm-card').querySelector('[data-pts-etat]');
+        if(e) e.innerHTML = ptsSituationCarte(n, an, mo, st);
+      }catch(err){ z.textContent = '—'; console.warn('points ILEK', n, err); }
+    }
+  }
   function adIlekCarte(){
     var R = ilekMem.reg || { agents: (((regl.produits || {}).ilek || {}).agents) || [], commission: 200, diviseur: 1, objectifs: {} };
     var p = ilekMem.reg ? { commission: ilekMem.reg.commission, diviseur: ilekMem.reg.diviseur, objectifs: ilekMem.reg.objectifs, fixes: ilekMem.reg.fixes, avants: ilekMem.reg.avants, commissions: ilekMem.reg.commissions, agents: ilekMem.reg.agents, caPatron: ilekMem.reg.caPatron, chute: ilekMem.reg.chute } : (((regl.produits || {}).ilek) || {});
@@ -42409,10 +42518,12 @@ async function renderAssistanceHistory(){
     var obj = p.objectifs || {}, fix = p.fixes || {};
     var autor = Array.isArray(p.agents) ? p.agents : [];
     if(!adIlek.data && !adIlek.charge) setTimeout(adIlekCharger, 0);
+    var aN = Number(String(adIlek.mois).slice(0, 4)), mN = Number(String(adIlek.mois).slice(5, 7)), enP = ptsMois(aN, mN);
     var h = '<div class="ct-item" style="margin-top:10px;border-color:#16a34a;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> Commissions, retours et objectifs</b></div>' +
-      '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;">Un contrat Dual = 2 énergies. Un retour retire des énergies, divisées par le diviseur choisi. <b>Deux façons de payer, agent par agent :</b> (1) <b>objectif + fixe</b> : si tu mets un objectif, l\'agent touche le fixe dès qu\'il l\'atteint, puis la commission pour chaque énergie au-delà (rien avant) ; (2) <b>sans objectif</b> : la commission dès la 1re énergie, sans fixe. Le montant s\'ajoute au salaire sur une ligne séparée de Prime.</div>' +
+      (enP ? '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;"><b>Depuis le 1er décembre, tout se compte en points.</b> L\'agent touche son fixe ; s\'il atteint son objectif en points : la prime d\'objectif, puis le prix du point au-delà. Salaire et assiduité du profil Énergie se règlent ici. Les valeurs des points et les superviseurs : onglet « 🧮 Points ».</div>'
+        : '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;">Un contrat Dual = 2 énergies. Un retour retire des énergies, divisées par le diviseur choisi. <b>Deux façons de payer, agent par agent :</b> (1) <b>objectif + fixe</b> : si tu mets un objectif, l\'agent touche le fixe dès qu\'il l\'atteint, puis la commission pour chaque énergie au-delà (rien avant) ; (2) <b>sans objectif</b> : la commission dès la 1re énergie, sans fixe. Le montant s\'ajoute au salaire sur une ligne séparée de Prime.</div>') +
       '<div style="display:flex;flex-wrap:wrap;gap:14px 24px;margin-top:10px;align-items:end;">' +
-      '<div><label style="margin:0 0 4px;display:block;">Commission par énergie (DH)</label><input type="number" min="0" step="10" value="' + comm + '" style="width:120px;" onchange="adIlekReglage(\'commission\', this.value)"></div>' +
+      (enP ? '' : '<div><label style="margin:0 0 4px;display:block;">Commission par énergie (DH)</label><input type="number" min="0" step="10" value="' + comm + '" style="width:120px;" onchange="adIlekReglage(\'commission\', this.value)"></div>') +
       '<div title="Ce que TOI tu touches de ton client pour chaque énergie Ilek. Réglage propre à Ilek : il n\'a aucun lien avec Prime ni avec un autre fournisseur."><label style="margin:0 0 4px;display:block;">💰 Ce que tu touches par énergie (DH)</label><input type="number" min="0" step="10" value="' + (Number(p.caPatron) > 0 ? Number(p.caPatron) : '') + '" placeholder="ex : 300" style="width:150px;" onchange="adIlekReglage(\'caPatron\', this.value)"><div style="font-size:11px;color:var(--muted);margin-top:3px;">Ton chiffre d\'affaires Ilek (propre à Ilek)</div></div>' +
       '<div title="Tant que les retours du mois ne sont pas importés, on retire ce pourcentage des énergies pour estimer ce qui restera. Dès que tu importes les retours du mois, les vrais retours remplacent l\'estimation."><label style="margin:0 0 4px;display:block;">⏳ Chute estimée des retours (%)</label><input type="number" min="0" max="100" step="1" value="' + (Number(p.chute) > 0 ? Number(p.chute) : '') + '" placeholder="ex : 10" style="width:150px;" onchange="adIlekReglage(\'chute\', this.value)"><div style="font-size:11px;color:var(--muted);margin-top:3px;max-width:230px;">Sert uniquement à estimer ce que TU touches. Les agents ne sont jamais touchés avant l\'import des vrais retours (1 pour 1).</div></div>' +
       '<div><label style="margin:0 0 4px;display:block;">Diviseur des retours</label><select onchange="adIlekReglage(\'diviseur\', this.value)" style="width:230px;">' +
@@ -42427,6 +42538,7 @@ async function renderAssistanceHistory(){
       h += '<div class="rm-grid">';
       autor.forEach(function(n){
         var d = lignes.filter(function(x){ return x.agent === n; })[0];
+        if(enP){ h += adIlekCartePts(n, d, aN, mN, nombre, lig); return; }
         var princ = isEnergiePrincipal(n), seule = isEnergieSeule(n), sal = ilekSalaireDe(n);
         var obS = Number(obj[n]) || 0, fxS = Number(fix[n]) || 0, avantS = (R.avants && Number(R.avants[n])) || 0;
         var nbPal = (R.paliers && Array.isArray(R.paliers[n])) ? R.paliers[n].length : 0;
@@ -42503,7 +42615,7 @@ async function renderAssistanceHistory(){
       h += '</div>';
     }
     (function(){
-      var hors = (config.agents || []).filter(function(a){ return isSupervisor(a) && autor.indexOf(a) < 0; });
+      var hors = enP ? [] : (config.agents || []).filter(function(a){ return isSupervisor(a) && autor.indexOf(a) < 0; });
       if(hors.length) h += '<div class="rm-grid" style="margin-top:10px;">' + hors.map(function(a){
         return '<div class="rm-card" style="border-top-color:#16a34a;"><div class="rm-nom"><span>' + esc(a) + '</span><span class="rm-chip">👥 Supervision énergie</span></div><details><summary>⚙️ Montants de ' + esc(a) + ' (supervision)</summary>' + adIlekSupervisionHtml(a) + '</details></div>';
       }).join('') + '</div>';
@@ -43900,7 +44012,7 @@ async function renderAssistanceHistory(){
     var derogs = htmlDerogations(adListe, 'ad');
     var note = adAttente > 0 ? '<div style="margin:0 0 10px;font-size:12.5px;color:var(--muted);">📥 ' + adAttente + ' contrat(s) en attente de vérification chez le backoffice.</div>' : '';
     el.innerHTML = derogs + note + h + envoiCtl;                    // les demandes de déblocage (urgentes) en premier
-    try{ var ih = document.getElementById('remuIlekHost'); if(ih){ var _ouvI = rmOuvertsSauver(ih); ih.innerHTML = adIlekCarte(); rmOuvertsRestaurer(ih, _ouvI); } }catch(e){}
+    try{ var ih = document.getElementById('remuIlekHost'); if(ih){ var _ouvI = rmOuvertsSauver(ih); ih.innerHTML = adIlekCarte(); rmOuvertsRestaurer(ih, _ouvI); adIlekRemplirPoints(ih); } }catch(e){}
     try{ var rh = document.getElementById('billingIlekRetoursHost'); if(rh) rh.innerHTML = adIlekRetoursHtml(); }catch(e){}   // r351 : retours Ilek rangés à côté des retours Prime (Facturation & Paie)
     try{ var eh = document.getElementById('adEcartHost'); if(eh) eh.innerHTML = adEcartCarte(); }catch(e){}                   // r351 : « Écart avec la facturation » rangé dans Facturation & Paie
     var tb = document.getElementById('subtabContrats');             // pastille rouge sur l'onglet quand une demande attend
