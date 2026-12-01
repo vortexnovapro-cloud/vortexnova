@@ -1445,6 +1445,17 @@ async function tryDeviceGateAdmin(){
         <button class="action-btn" id="btnFreeBreakEnd" onclick="endFreeBreak()" style="max-width:260px; margin:0 auto; display:none;">Je suis de retour</button>
       </div>
 
+      <!-- r415 — Mode « pauses à heures fixes » : remplace la pause libre à l'écran de l'agent. -->
+      <div class="settings-box" id="pausesFixesBox" style="margin-top:18px; text-align:center; display:none; border-color:rgba(255,215,0,0.3);">
+        <div style="display:inline-flex; align-items:center; gap:8px; background:rgba(255,215,0,0.12); border:1px solid rgba(255,215,0,0.4); border-radius:22px; padding:8px 18px; margin-bottom:8px;">
+          <span style="font-size:19px; line-height:1;">☕</span>
+          <span style="font-size:14.5px; font-weight:800; color:var(--gold); letter-spacing:0.2px;">Pauses à heures fixes</span>
+        </div>
+        <div class="section-sub" style="margin-top:0;">À l'heure de ta pause, ton PC te le dit : une fois ton appel terminé, tu réponds à la question. Tu peux revenir quand tu veux.</div>
+        <div id="pausesFixesBonus" style="font-size:13.5px; color:var(--gold); margin-top:10px; font-weight:600;"></div>
+        <div id="pausesFixesDepart" style="font-size:13.5px; color:var(--gold); margin-top:8px; font-weight:600;"></div>
+      </div>
+
       <div class="settings-box" id="adfBox" style="margin-top:18px; text-align:center; display:none; border-color:rgba(155,89,182,0.45); background:linear-gradient(135deg, rgba(155,89,182,0.08), var(--panel));"></div>
       <!-- 🤝 Visible uniquement pour les superviseurs et les assistants agréés : leur disponibilité,
            celle des autres, et le bouton « je suis de retour » quand ils sont partis dépanner. -->
@@ -3369,6 +3380,12 @@ async function tryDeviceGateAdmin(){
           <button class="add-break-btn" onclick="addBreakRow()">+ Ajouter un créneau fixe</button>
 
           <div style="margin-top:22px;">
+            <label style="margin-bottom:6px;">☕ Pauses : libres ou à heures fixes</label>
+            <select id="cfgPausesMode" style="max-width:320px;">
+              <option value="libre">Pause libre (comme avant)</option>
+              <option value="fixes">Pauses à heures fixes (nouveau système des PC)</option>
+            </select>
+            <div class="section-sub" style="margin:6px 0 16px;">En heures fixes, l'agent ne voit plus « Pause libre » ni son bouton. Les heures et durées des pauses se règlent sur la page de contrôle des PC. Le bonus (points → minutes, ci-dessous) s'ajoute à sa prochaine pause.</div>
             <label style="margin-bottom:6px;">☕ Pause libre (minutes par jour)</label>
             <input type="number" id="cfgFreeBreakMinutes" min="0" step="5" style="max-width:140px;">
             <label style="margin:12px 0 6px;">🎁 Pause bonus (depuis décembre) : tous les … points du jour</label>
@@ -3610,7 +3627,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-01-r412';
+const APP_VERSION = '2026-12-02-r417';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -5301,6 +5318,7 @@ async function loadConfig(){
   document.getElementById('cfgFridayEnd').value = config.fridayLunch.end;
   renderAgentChips();
   renderBreaksEditor();
+  document.getElementById('cfgPausesMode').value = config.pausesMode === 'fixes' ? 'fixes' : 'libre';
   document.getElementById('cfgFreeBreakMinutes').value = config.freeBreakMinutes != null ? config.freeBreakMinutes : 35;
   document.getElementById('cfgPausePoints').value = pausePointsPalier();
   document.getElementById('cfgPauseMinutes').value = pauseMinutesPalier();
@@ -8137,6 +8155,7 @@ async function saveConfig(){
 
   config.breakStartToleranceMin = parseInt(document.getElementById('cfgBreakTolerance').value);
   if(isNaN(config.breakStartToleranceMin) || config.breakStartToleranceMin < 0) config.breakStartToleranceMin = 15;
+  config.pausesMode = document.getElementById('cfgPausesMode').value === 'fixes' ? 'fixes' : 'libre';
   config.freeBreakMinutes = parseInt(document.getElementById('cfgFreeBreakMinutes').value);
   if(isNaN(config.freeBreakMinutes) || config.freeBreakMinutes < 0) config.freeBreakMinutes = 35;
   config.pausePointsPalier = parseFloat(String(document.getElementById('cfgPausePoints').value).replace(',', '.'));
@@ -9026,7 +9045,7 @@ async function loadDayCorrectionForm(){
   { const cb = document.getElementById('corrSortieEntreprise'); if(cb){ cb.checked = !!log.sortieHorsEntreprise; cb.dataset.orig = log.sortieHorsEntreprise ? JSON.stringify(log.sortieHorsEntreprise) : ''; } }
   {
     const info = document.getElementById('corrDepartInfo');
-    const depA = departAnticipe(log.events, dateStr, agent);
+    const depA = departAnticipe(log.events, dateStr, agent, log);
     if(info){
       info.innerHTML = depA
         ? `🏃 <b style="color:var(--red);">Parti à ${depA.depart} au lieu de ${depA.finPrevue}</b> — ${depA.minutes} min non payées automatiquement.`
@@ -9390,6 +9409,36 @@ function freeBreakUsageToday(events, dateStr){
   return { usedSec, activeStart };
 }
 
+// r415 — Écran de l'agent en mode « pauses à heures fixes » + envoi du bonus du jour au module des pauses du PC.
+function majPausesFixes(dateStr, bonusMin){
+  const m = Math.max(0, Math.floor(Number(bonusMin) || 0));
+  const b = document.getElementById('pausesFixesBox');
+  if(b){
+    b.style.display = 'block';
+    const t = document.getElementById('pausesFixesBonus');
+    if(t) t.innerHTML = m > 0
+      ? '🎁 <b>+' + m + ' min</b> de pause bonus gagnées aujourd\'hui. Elles s\'ajoutent à ta prochaine pause. Ce que tu ne prends pas est perdu.'
+      : '🎁 Chaque ' + ptsAff(pausePointsPalier()) + ' point(s) gagné(s) aujourd\'hui = +' + pauseMinutesPalier() + ' min sur ta prochaine pause.';
+  }
+  try{ window.postMessage({ pauseBonus: { jour: dateStr, minutes: m } }, location.origin); }catch(e){}
+}
+// r416 — Le module des pauses du PC dit combien de minutes de bonus n'ont été attribuées à aucune pause (toutes les pauses du jour sont passées).
+// L'agent PEUT partir ce temps plus tôt : le départ anticipé n'est alors pas retenu (voir departAnticipe).
+window.addEventListener('message', async e => {
+  try{
+    if(e.source !== window || e.origin !== location.origin || !e.data || !e.data.pauseRestant) return;
+    if(config.pausesMode !== 'fixes' || !currentAgent || isIndependant(currentAgent)) return;
+    const jour = String(e.data.pauseRestant.jour || ''), m = Math.max(0, Math.floor(Number(e.data.pauseRestant.minutes) || 0));
+    if(jour !== todayStr()) return;
+    const t = document.getElementById('pausesFixesDepart');
+    if(t) t.innerHTML = m > 0 ? '🏃 Tu peux partir <b>' + m + ' min plus tôt</b> ce soir si tu veux (pas obligé, aucune retenue).' : '';
+    if(m <= 0) return;
+    const log = await getDayLog(currentAgent, jour);
+    if((log.bonusDepartMin || 0) >= m) return;
+    log.bonusDepartMin = m;
+    await saveDayLog(currentAgent, jour, log);
+  }catch(x){ console.warn('pauseRestant', x); }
+});
 async function refreshFreeBreakUI(){
   const box = document.getElementById('freeBreakBox');
   if(!box) return;
@@ -9398,6 +9447,15 @@ async function refreshFreeBreakUI(){
   const dateStr = todayStr();
   const log = await getDayLog(currentAgent, dateStr);
   { const info = await getFreeBreakBonusInfo(currentAgent, dateStr, log); freeBreakCache = { events: log.events, dateStr, agent: currentAgent, pointsJour: info.pointsJour, bonusMin: info.totalBonus, earnedBonus: info.earnedBonus, realizedToday: info.realizedToday, nextTierIn: info.nextTierIn }; }
+  // r415 — Mode « pauses à heures fixes » : plus de pause libre à l'écran ; le bonus gagné part vers le module des pauses du PC
+  // (relais.js). Relu toutes les 30 s pour suivre les nouveaux contrats.
+  if(!window.__bonusPauseTimer) window.__bonusPauseTimer = setInterval(()=>{ try{ if(config.pausesMode === 'fixes' && currentAgent && !document.hidden) refreshFreeBreakUI(); }catch(e){} }, 30000);
+  if(config.pausesMode === 'fixes'){
+    box.style.display = 'none';
+    try{ majPausesFixes(dateStr, freeBreakCache.bonusMin || 0); }catch(e){ console.warn('pauses fixes', e); }
+    return;
+  }
+  { const bx = document.getElementById('pausesFixesBox'); if(bx) bx.style.display = 'none'; }
   updateFreeBreakDisplay();
   // La pause vient d'être lue : c'est l'un des deux signaux qui rendent quelqu'un indisponible.
   try{ assistPresenceSync(); assistRenderPresenceBox(); }catch(e){}
@@ -10792,13 +10850,15 @@ function matchBreaksToSchedule(breakPairs, schedBreaks){
 // ensuite. Le reste de la journée n'est pas payé : minutes manquantes × taux minute (le même que pour
 // les retards et les dépassements de pause). Renvoie null si la journée a été faite jusqu'au bout.
 // Une absence saisie par l'admin (justifiée, autorisée…) prend le dessus : elle est traitée ailleurs.
-function departAnticipe(events, dateStr, agent){
+function departAnticipe(events, dateStr, agent, log){
   if(!events || !events.length || !isWorkingDay(dateStr)) return null;
   if(lastEventType(events) !== 'out') return null;             // revenu après, ou pas de départ pointé
   const outEvt = [...events].reverse().find(e=>e.type==='out');
   if(!outEvt || !outEvt.time) return null;
   const sched = scheduleForDate(dateStr, agent);
-  const minutes = toMinutes(sched.end) - toMinutes(outEvt.time.slice(0,5));
+  // r416 — Bonus de pause non pris (pauses à heures fixes) : l'agent PEUT partir plus tôt de ces minutes, sans retenue.
+  const exo = Math.max(0, Math.floor(Number(log && log.bonusDepartMin) || 0));
+  const minutes = toMinutes(sched.end) - toMinutes(outEvt.time.slice(0,5)) - exo;
   if(minutes <= 0) return null;
   return { minutes, depart: outEvt.time.slice(0,5), finPrevue: sched.end };
 }
@@ -11111,7 +11171,7 @@ async function monthlyStatsCompute(agent, year, month){
   dayData.forEach(({dateStr, log, infr, board})=>{
     if(isWorkingDay(dateStr) && log.sortieHorsEntreprise) sortiesEntreprise++;   // 🌐 sortie de l'entreprise = 1 retard
     // 🏃 r226 — départ avant l'heure (info) et départ SANS justificatif coché par l'admin (prime perdue).
-    if(isWorkingDay(dateStr) && !log.justifiedAbsence && departAnticipe(log.events, dateStr, agent)) departsAnticipes++;
+    if(isWorkingDay(dateStr) && !log.justifiedAbsence && departAnticipe(log.events, dateStr, agent, log)) departsAnticipes++;
     if(isWorkingDay(dateStr) && log.departSansJustif) departsSansJustif++;
     // Retard/pause/absence ne sont évalués QUE les jours ouvrés (règlement : horaires lundi-vendredi,
     // jours fériés français exclus) — un week-end ou un jour férié sans pointage n'est jamais une
@@ -12438,8 +12498,23 @@ async function liaisonPrime(agent, jour){
   return { today, mois, mini, jours };
 }
 // Petit historique : les ÉNERGIES en grand (barres), l'assistance en petit dessous (miroir de la carte Prime).
-function stripEnergieHtml(jours){
+function stripEnergieHtml(jours, enPts, agent){
   if(!jours || !jours.length) return '';
+  // r417 — En points (depuis décembre) : on montre les POINTS d'énergie de chaque jour, et l'assistance dessous en points aussi.
+  if(enPts){
+    const idx = window.__energiePtsIdx || {};
+    const pj = jours.map(j=>({ d: j.d, p: Math.round((((idx[j.d] || {})[agent]) || 0) * 100) / 100, a: Math.round((Number(j.a) || 0) * 0.25 * 100) / 100 }));
+    const maxP = Math.max(4, ...pj.map(j=>j.p));
+    const colsP = pj.map(j=>{
+      const h = j.p === 0 ? 3 : Math.max(6, Math.round((j.p/maxP)*22));
+      const col = j.p === 0 ? '#5a6b7b' : '#34b774';
+      return `<div style="display:flex;flex-direction:column;align-items:center;gap:3px;flex:1;" title="${j.d} : ${ptsAff(j.p)} point(s) d'énergie${j.a ? ', ' + ptsAff(j.a) + ' point(s) d\'assistance' : ''}">
+      <div style="width:100%;max-width:16px;height:22px;display:flex;align-items:flex-end;"><div style="width:100%;height:${h}px;background:${col};border-radius:3px;"></div></div>
+      <div style="font-size:9.5px;color:${j.p?'#34b774':'var(--muted)'};font-weight:${j.p?'800':'500'};">${ptsAff(j.p)}</div>
+      <div style="font-size:9.5px;color:var(--muted);">${j.a ? '🛡️' + ptsAff(j.a) : '&nbsp;'}</div></div>`;
+    }).join('');
+    return `<div style="margin-top:10px;"><div style="font-size:10px;color:var(--muted);margin-bottom:4px;letter-spacing:0.3px;">5 derniers jours · points d'énergie <span style="opacity:.7;">(🛡️ points d'assistance dessous)</span></div><div style="display:flex;gap:4px;align-items:flex-end;">${colsP}</div></div>`;
+  }
   const max = Math.max(4, ...jours.map(j=>j.e));
   const cols = jours.map(j=>{
     const h = j.e === 0 ? 3 : Math.max(6, Math.round((j.e/max)*22));
@@ -12569,7 +12644,8 @@ async function renderBilanIlek(force){
             ${ob>0 ? `<div style="display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);margin-bottom:5px;"><span>Objectif du mois</span><b style="color:${hit?'#4f9d78':'var(--text)'};font-size:14px;">${ilekNbG(nets)}<span style="opacity:.55;"> / ${ob}</span></b></div>` : `<div style="display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);margin-bottom:5px;"><span>⚡ Énergies ce mois</span><b style="color:var(--text);font-size:14px;">${ilekNbG(nets)}</b></div>`}
             ${m.retoursEnergies ? `<div style="display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);margin-bottom:5px;"><span>Retours du mois</span><b style="color:#e55a5a;font-size:14px;">-${ilekNbG(m.retires)}</b></div>` : ''}
             ${LIA[a.agent] ? `<div style="display:flex;justify-content:space-between;align-items:baseline;color:var(--muted);margin-bottom:5px;" title="Contrats Prime signés depuis le 1er du mois"><span>🛡️ Assistance ce mois</span><b style="color:${(!enPts && LIA[a.agent].mini>0 && LIA[a.agent].mois>=LIA[a.agent].mini)?'#4f9d78':'var(--text)'};font-size:14px;">${LIA[a.agent].mois}${(!enPts && LIA[a.agent].mini>0)?`<span style="opacity:.55;"> / ${LIA[a.agent].mini}</span>`:''}</b></div>` : ''}
-            ${LIA[a.agent] ? stripEnergieHtml(LIA[a.agent].jours) : ''}
+            ${LIA[a.agent] ? stripEnergieHtml(LIA[a.agent].jours, enPts, a.agent) : ''}
+            ${(enPts && LIA[a.agent] && LIA[a.agent].today > 0 && EP(a.agent) > 0) ? (()=>{ let t = 0; try{ t = ptsDuJourAgent(a.agent, { realized: LIA[a.agent].today }, jour); }catch(e){} return t > 0 ? `<div style="display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,0.08);"><span style="color:var(--muted);font-weight:700;">Total du jour (assistance + énergie)</span><b style="font-size:16px;color:var(--gold);">${ptsAff(t)} point${t > 1 ? 's' : ''}</b></div>` : ''; })() : ''}
             <div style="margin-top:8px;color:var(--text);font-weight:600;line-height:1.45;">${(enPts ? EP(a.agent)>0 : a.energies>0) ? esc3(enPts ? conseilEnergiePts(EP(a.agent), ob, nets, hit, jour) : conseilEnergie(a.energies, ob, nets, hit, jour)) : ''}${(enPts ? EP(a.agent)>0 : a.energies>0) && comm && !(ob>0 && !hit) ? ' ' : ''}${(ob>0 && !hit) ? '' : esc3(comm)}${(enPts && P && P.st && P.st.objectif>0) ? ' ' + (P.st.atteint ? '🎉 Objectif du mois atteint.' : 'Plus que ' + ptsAff(P.st.remaining) + ' point(s) pour l\'objectif du mois.') : ''}</div></div>` : ''}
         </div>`;
       });
@@ -13882,7 +13958,7 @@ if(!justifiedAbsence && isWorkingDay(dateStr)){
   // 🚨 Jamais pointé "Départ (fin de journée)" alors que la journée est terminée — a pointé une arrivée,
   // mais pas de départ.
   const missingClockOut = !justifiedAbsence && hasAnyEvent && lastEventType(log.events) !== 'out' && isDayOverForMessage(dateStr, agent) && isWorkingDay(dateStr);
-  const departAvant = !justifiedAbsence ? departAnticipe(log.events, dateStr, agent) : null;
+  const departAvant = !justifiedAbsence ? departAnticipe(log.events, dateStr, agent, log) : null;
   const departSansJustif = !!log.departSansJustif;
   const sortieEntreprise = log.sortieHorsEntreprise || null;
   const problem = !!sortieEntreprise || ev.lateMinutes>0 || anyBreakOver || infr.length>0 || lockoutMin>0 || stillLockedOut || !!justifiedAbsence || isAbsent || missingBreakReturn || missingClockOut || !!departAvant || departSansJustif;
@@ -22146,7 +22222,7 @@ async function monthlyDeductions(agent, year, month, dateRangeOverride){
         }
         // 🏃 r226 — Départ avant l'heure : le reste de la journée n'est pas payé (au prorata de la minute).
         // Pas appliqué quand le retard >10 min a déjà fait tomber toute la journée (branche au-dessus).
-        const depA = departAnticipe(log.events, dateStr, agent);
+        const depA = departAnticipe(log.events, dateStr, agent, log);
         if(depA){
           const amt = depA.minutes * minuteRate;
           total += amt;
@@ -22159,7 +22235,7 @@ async function monthlyDeductions(agent, year, month, dateRangeOverride){
         total += amtSortie;
         items.push({ date: dateStr, label: `Sorti de l'entreprise (adresse non autorisée) — ${minSortie} min non travaillées retenues au prorata · compte aussi comme 1 retard pour la prime d'assiduité`, amount: Math.round(amtSortie) });
       }
-      if(log.departSansJustif && !departAnticipe(log.events, dateStr, agent) || (log.departSansJustif && ev.lateMinutes > 10)){
+      if(log.departSansJustif && !departAnticipe(log.events, dateStr, agent, log) || (log.departSansJustif && ev.lateMinutes > 10)){
         items.push({ date: dateStr, label: `Départ sans justificatif — prime d'assiduité perdue`, amount: 0 });
       }
 
