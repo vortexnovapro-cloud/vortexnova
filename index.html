@@ -13133,7 +13133,9 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
       // ⚡ r354 — Agent « énergie uniquement » : sa carte compare SES énergies du jour à SON objectif
       // énergie du jour. Avant, elle affichait son objectif d'assistance contre 0 assistance signée,
       // avec la mention « assistance : aucune ». Il reste dans ce bilan ET dans le bilan Énergie.
-      const pjC = jourAgentProduit(r.agent, r, dateStr);
+      // r414 — En points (depuis décembre), r.realized est DÉJÀ converti en points plus haut (auProduitDuJour) :
+      // le repasser dans jourAgentProduit recomptait les énergies ×0,25 en plus (2 énergies → 2,5 ; 1 → 1,25).
+      const pjC = BP ? { realized: r.realized, objective: r.objective || 0, energie: false, points: true } : jourAgentProduit(r.agent, r, dateStr);
       const realC = pjC.realized, objC = pjC.objective, estEnerC = pjC.energie;
       const enerJ = enerIci(r.agent, dateStr);
       const noObj = objC === 0;
