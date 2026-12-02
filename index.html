@@ -1963,6 +1963,11 @@ async function tryDeviceGateAdmin(){
           <div class="section-sub">Chaque modification automatique (contrat remplacé, ligne corrigée dans le Sheet…) est notée ici avec l'explication. Rien ne part sur Telegram.</div>
           <div id="autoJournalPanel"></div>
 
+          <div class="section-title">⏱️ Absences devant l'ordinateur <span style="font-size:12px;opacity:.7;">(détectées par le PC)</span></div>
+          <div class="section-sub">Quand le message « Tu es toujours là ? » reste sans réponse, le PC note l'absence : immobilité + temps d'absence, moins le temps passé en appel. <b>Par défaut rien n'est retiré du salaire</b> (« Non compté »). « Compter » l'ajoute aux minutes d'inactivité de la paie ; « Ne plus compter » l'annule.</div>
+          <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;"><input type="date" id="absPcDate"> <button class="action-btn" style="max-width:170px;" onclick="renderAbsencesPcPanel()">Afficher</button></div>
+          <div id="absencesPcPanel"><div class="empty" style="padding:14px;">Clique sur « Afficher » pour voir les absences du jour choisi.</div></div>
+
           <div class="section-title">😴 Agents à 0 contrat</div>
           <div class="section-sub">Alerte orange dès aujourd'hui (0 contrat), rouge à partir de 2 jours ouvrés consécutifs.</div>
           <div id="inactiveAgentsPanel"></div>
@@ -3622,7 +3627,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-02-r419';
+const APP_VERSION = '2026-12-02-r422';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -4220,12 +4225,16 @@ function isWithinScheduledHours(){
   return nowMin >= toMinutes(sched.start) && nowMin <= toMinutes(sched.end);
 }
 
+// r420 — L'ancien contrôle d'inactivité de la page du CRM (alertes sonores de plus en plus fortes, puis
+// déconnexion automatique) est ÉTEINT : le détecteur souris/clavier du module des PC le remplace.
+// Pour le rallumer un jour : mettre true.
+const INACTIVITE_CRM_ACTIVE = false;
 function tickInactivityWatcher(){
   if(lockedOutSince){
     document.getElementById('lockTimer').textContent = formatDuration(Date.now() - lockedOutSince.getTime());
     return;
   }
-  if(currentAgent && isWithinScheduledHours()){
+  if(INACTIVITE_CRM_ACTIVE && currentAgent && isWithinScheduledHours()){
     // 🐛 BUG CORRIGÉ — freeBreakCache.dateStr existait mais n'était jamais testé, et le cache n'était
     // pas remis à zéro au changement d'agent. Un cache resté sur une pause non refermée (la veille,
     // ou celle d'un collègue) faisait croire que l'agent était en pause : plus de compte à rebours,
@@ -4381,6 +4390,13 @@ async function triggerAdminInactivityLockout(){
 }
 
 function tickAdminInactivityWatcher(){
+  // r420 — Pendant un ADF le superviseur n'est pas à son poste : le chrono du panneau Admin reste en sommeil
+  // (même règle que pour le pointage, voir isProtectedByADF).
+  if(isProtectedByADF()){
+    adminLastActivityAt = Date.now();
+    if(adminInactivityWarnState.thirty || adminInactivityWarnState.ten || adminInactivityWarnState.five) clearAdminInactivityWarnings();
+    return;
+  }
   if(!isAdminPanelOpen()){
     // Panneau fermé : le chrono reste "à zéro" en permanence, pour repartir sur un délai complet dès
     // la prochaine ouverture (pas de verrouillage-surprise instantané basé sur une ancienne session).
@@ -9437,7 +9453,7 @@ window.addEventListener('message', e => {
     const l = e.data.pauseHoraires.pauses.filter(p => p && /^\d{2}:\d{2}$/.test(String(p.h)) && Number(p.d) > 0).map(p => ({ h: p.h, d: Math.floor(Number(p.d)) }));
     const avant = JSON.stringify(window.__pauseHoraires || []);
     window.__pauseHoraires = l;
-    if(JSON.stringify(l) !== avant){ try{ renderScheduleHint(); }catch(x){} try{ if(window.__pauseBonusMin != null) majPausesFixes(todayStr(), window.__pauseBonusMin); }catch(x){} }
+    if(JSON.stringify(l) !== avant){ try{ renderScheduleHint(); }catch(x){} try{ refreshAgentButtons(); }catch(x){} try{ if(window.__pauseBonusMin != null) majPausesFixes(todayStr(), window.__pauseBonusMin); }catch(x){} }
   }catch(x){}
 });
 window.addEventListener('message', async e => {
@@ -9455,6 +9471,133 @@ window.addEventListener('message', async e => {
     await saveDayLog(currentAgent, jour, log);
   }catch(x){ console.warn('pauseRestant', x); }
 });
+// r421 — Déjeuner automatique. Le module du PC (pauses.js) dit au CRM, via relais.js, quand la pause déjeuner a commencé
+// et quand l'agent a cliqué « Je suis de retour ». Le CRM écrit alors lui-même break_start / break_end, comme les anciens boutons :
+// départ à l'heure réelle donnée par le module ; retour seulement après le mot de passe de l'agent (heure = celle de la saisie).
+// Sans doublon : si un déjeuner est déjà pointé aujourd'hui, rien n'est ajouté.
+function heureIlYA(ms){
+  const dt = new Date(nowMA().getTime() - Math.max(0, ms));
+  return String(dt.getHours()).padStart(2,'0') + ':' + String(dt.getMinutes()).padStart(2,'0') + ':' + String(dt.getSeconds()).padStart(2,'0');
+}
+let dejTraitement = false, dejRefusJusqua = 0;
+async function majApresPointageAuto(){
+  try{ await refreshFreeBreakUI(); }catch(x){}
+  try{ await refreshAgentButtons(); await refreshAgentStatus(); }catch(x){}
+}
+window.addEventListener('message', async e => {
+  try{
+    if(e.source !== window || e.origin !== location.origin || !e.data || !e.data.pauseDejeuner) return;
+    if(config.pausesMode !== 'fixes' || !currentAgent || isIndependant(currentAgent) || dejTraitement) return;
+    const d = e.data.pauseDejeuner, jour = todayStr();
+    if(String(d.jour) !== jour || !(Number(d.debut) > 0)) return;
+    dejTraitement = true;
+    try{
+      let log = await getDayLog(currentAgent, jour);
+      if(!(log.events || []).some(x => x.type === 'in') || lastEventType(log.events) === 'out') return;
+      if(!log.events.some(x => x.type === 'break_start')){
+        log.events.push({ type: 'break_start', time: heureIlYA(Date.now() - Number(d.debut)) });
+        await saveDayLog(currentAgent, jour, log);
+        await majApresPointageAuto();
+      }
+      if(Number(d.fin) > 0 && lastEventType(log.events) === 'break_start' && Date.now() > dejRefusJusqua){
+        if(!await requirePasswordReentry(currentAgent)){ dejRefusJusqua = Date.now() + 120000; return; }
+        log = await getDayLog(currentAgent, jour);
+        if(lastEventType(log.events) !== 'break_start') return;
+        log.events.push({ type: 'break_end', time: nowTimeStr() });
+        await saveDayLog(currentAgent, jour, log);
+        await majApresPointageAuto();
+      }
+    } finally { dejTraitement = false; }
+  }catch(x){ console.warn('déjeuner auto', x); }
+});
+// r422 — Absences devant l'ordinateur, détectées par le module du PC (pauses.js → relais.js → ici).
+// Rangées à part (clé « abs:jour:agent ») : le log du jour n'est pas touché tant que l'admin ne clique pas sur « Compter ».
+// « Compter » ajoute une période d'inactivité (auto_out / auto_in) au log du jour : la paie la retranche comme les anciens délogages
+// (en enlevant ce qui chevauche une pause). « Ne plus compter » la retire.
+const absPcCache = {};
+async function getAbsencesPC(agent, jour){
+  const k = `${jour}:${agent}`;
+  if(absPcCache[k]) return absPcCache[k];
+  let liste = [];
+  try{ const res = await storageGet(`abs:${jour}:${agent}`); if(res && res.value) liste = JSON.parse(res.value); }catch(x){}
+  absPcCache[k] = liste;
+  return liste;
+}
+async function saveAbsencesPC(agent, jour, liste){
+  await storageSet(`abs:${jour}:${agent}`, JSON.stringify(liste));
+  absPcCache[`${jour}:${agent}`] = liste;
+}
+let absPcTraitement = false;
+window.addEventListener('message', async e => {
+  try{
+    if(e.source !== window || e.origin !== location.origin || !e.data || !Array.isArray(e.data.absencesPC)) return;
+    if(!currentAgent || isIndependant(currentAgent) || absPcTraitement) return;
+    const jour = todayStr();
+    const recues = e.data.absencesPC.filter(x => x && x.id && x.jour === jour && Number(x.fin) > Number(x.debut));
+    if(!recues.length) return;
+    absPcTraitement = true;
+    try{
+      const liste = await getAbsencesPC(currentAgent, jour);
+      const connues = new Set(liste.map(x => String(x.id)));
+      const nouvelles = recues.filter(x => !connues.has(String(x.id)));
+      if(!nouvelles.length) return;
+      const copie = liste.slice();
+      nouvelles.forEach(x => {
+        const dureeSec = Math.round((Number(x.fin) - Number(x.debut)) / 1000);
+        const appelSec = Math.round(Math.min(Number(x.appel) || 0, Number(x.fin) - Number(x.debut)) / 1000);
+        copie.push({ id: String(x.id), debut: heureIlYA(Date.now() - Number(x.debut)), fin: heureIlYA(Date.now() - Number(x.fin)),
+          dureeSec, appelSec, netSec: Math.max(0, dureeSec - appelSec), raison: String(x.raison || '').slice(0, 20), compte: false });
+      });
+      await saveAbsencesPC(currentAgent, jour, copie);
+    } finally { absPcTraitement = false; }
+  }catch(x){ console.warn('absences PC', x); }
+});
+function fmtDureeSec(s){ s = Math.max(0, Math.round(s)); return Math.floor(s/60) + ' min ' + String(s % 60).padStart(2,'0') + ' s'; }
+async function basculerAbsencePC(agent, jour, id){
+  const liste = (await getAbsencesPC(agent, jour)).slice();
+  const a = liste.find(x => x.id === id);
+  if(!a) return;
+  const log = await getDayLog(agent, jour);
+  log.events = (log.events || []).slice();
+  if(!a.compte){
+    log.events.push({ type: 'auto_out', time: a.debut, absId: id });
+    log.events.push({ type: 'auto_in', time: a.fin, durationSec: a.netSec, absId: id });
+    a.compte = true;
+  } else {
+    log.events = log.events.filter(ev => ev.absId !== id && !((ev.type === 'auto_out' && ev.time === a.debut) || (ev.type === 'auto_in' && ev.time === a.fin && ev.durationSec === a.netSec)));
+    a.compte = false;
+  }
+  log.events.sort((x, y) => String(x.time).localeCompare(String(y.time)));
+  await saveDayLog(agent, jour, log);
+  await saveAbsencesPC(agent, jour, liste);
+  renderAbsencesPcPanel();
+}
+async function renderAbsencesPcPanel(){
+  const el = document.getElementById('absencesPcPanel');
+  if(!el) return;
+  const champ = document.getElementById('absPcDate');
+  if(champ && !champ.value) champ.value = todayStr();
+  const jour = (champ && champ.value) || todayStr();
+  el.innerHTML = '<div class="empty" style="padding:14px;">Lecture en cours…</div>';
+  const agents = agentsReels().filter(a => !isIndependant(a));
+  const lignes = [];
+  await Promise.all(agents.map(async ag => {
+    absPcCache[`${jour}:${ag}`] = undefined;
+    const l = await getAbsencesPC(ag, jour);
+    l.forEach(x => lignes.push({ agent: ag, ...x }));
+  }));
+  if(!lignes.length){ el.innerHTML = '<div class="empty" style="padding:14px;">✅ Aucune absence détectée par les PC ce jour-là.</div>'; return; }
+  lignes.sort((x, y) => x.agent.localeCompare(y.agent) || String(x.debut).localeCompare(String(y.debut)));
+  const totalNon = lignes.filter(x => !x.compte).reduce((s, x) => s + x.netSec, 0), totalOui = lignes.filter(x => x.compte).reduce((s, x) => s + x.netSec, 0);
+  let h = `<div style="font-size:13px; margin-bottom:8px;">Total : <b>${fmtDureeSec(totalNon)}</b> non comptées · <b>${fmtDureeSec(totalOui)}</b> comptées</div>`;
+  h += '<table style="width:100%; border-collapse:collapse; font-size:13.5px;"><thead><tr style="text-align:left; opacity:.75;"><th>Agent</th><th>Début</th><th>Fin</th><th>Durée</th><th>En appel (retiré)</th><th>À compter</th><th>Statut</th><th></th></tr></thead><tbody>';
+  lignes.forEach(x => {
+    h += `<tr style="border-top:1px solid rgba(255,255,255,0.08);"><td>${escapeHtml(x.agent)}</td><td>${escapeHtml(String(x.debut).slice(0,5))}</td><td>${escapeHtml(String(x.fin).slice(0,5))}</td><td>${fmtDureeSec(x.dureeSec)}</td><td>${fmtDureeSec(x.appelSec)}</td><td><b>${fmtDureeSec(x.netSec)}</b></td>`
+      + `<td>${x.compte ? '<span class="tag late">Compté</span>' : '<span class="tag ok">Non compté</span>'}</td>`
+      + `<td><button type="button" class="action-btn" style="padding:6px 12px; font-size:12.5px;" data-ag="${escapeHtml(x.agent)}" data-id="${escapeHtml(x.id)}" onclick="basculerAbsencePC(this.dataset.ag, document.getElementById('absPcDate').value, this.dataset.id)">${x.compte ? 'Ne plus compter' : 'Compter'}</button></td></tr>`;
+  });
+  el.innerHTML = h + '</tbody></table>';
+}
 async function refreshFreeBreakUI(){
   const box = document.getElementById('freeBreakBox');
   if(!box) return;
@@ -10387,6 +10530,15 @@ async function refreshAgentButtons(){
   } else if(last === 'break_start'){
     btnBreakEnd.disabled = false; btnBreakEnd.classList.add('ready');
     statusText = 'Tu es en pause déjeuner — clique "Retour déjeuner" quand tu reviens.';
+  }
+  // r421 — Déjeuner automatique : quand le module du PC gère une pause d'au moins 45 min, c'est lui qui pointe
+  // le départ ; les boutons sont cachés (« Retour déjeuner » reste visible pendant la pause, en secours).
+  const dejAuto = config.pausesMode === 'fixes' && (window.__pauseHoraires || []).some(p => p.d >= 45);
+  btnBreakStart.style.display = dejAuto ? 'none' : '';
+  btnBreakEnd.style.display = (dejAuto && last !== 'break_start') ? 'none' : '';
+  if(dejAuto){
+    if((last === 'in' || last === 'break_end') && !lunchAlreadyTaken) statusText = "Tu es arrivé — ta pause déjeuner commence toute seule à l'heure prévue. Clique « Départ (fin de journée) » quand tu as fini ta journée.";
+    else if(last === 'break_start') statusText = "Tu es en pause déjeuner — à ton retour, clique « Je suis de retour » sur l'écran de pause, puis tape ton mot de passe ici.";
   }
   document.getElementById('statusLine').textContent = statusText;
 
@@ -28730,6 +28882,7 @@ async function renderProdAdmin(){
 // tourne dans un fil séparé que Chrome ne ralentit pas de la même façon, donc la vérification chaque
 // seconde reste fiable même quand personne ne regarde l'onglet.
 let adfPollCounter = 0;
+let adfModuleCounter = 0;
 function tickMain(){
   document.getElementById('liveClock').textContent = nowTimeStr();
   tickInactivityWatcher();
@@ -28740,6 +28893,13 @@ function tickMain(){
   // précision de la seconde ici, et ça évite de solliciter Firestore en continu).
   adfPollCounter++;
   if(adfPollCounter >= 4){ adfPollCounter = 0; refreshADFStatus(); }
+  // r420 — Toutes les 15 secondes, on dit au module du PC (via relais.js) si un ADF est en cours pour cette
+  // personne : le détecteur d'absence du module reste alors muet. Sans nouvelle pendant 60 s, il reprend.
+  adfModuleCounter++;
+  if(adfModuleCounter >= 15){
+    adfModuleCounter = 0;
+    try{ window.postMessage({ adfEnCours: { actif: !!(currentAgent && isProtectedByADF()) } }, location.origin); }catch(e){}
+  }
 }
 try{
   const workerCode = 'setInterval(function(){ postMessage("tick"); }, 1000);';
