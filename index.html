@@ -1447,12 +1447,7 @@ async function tryDeviceGateAdmin(){
 
       <!-- r415 — Mode « pauses à heures fixes » : remplace la pause libre à l'écran de l'agent. -->
       <div class="settings-box" id="pausesFixesBox" style="margin-top:18px; text-align:center; display:none; border-color:rgba(255,215,0,0.3);">
-        <div style="display:inline-flex; align-items:center; gap:8px; background:rgba(255,215,0,0.12); border:1px solid rgba(255,215,0,0.4); border-radius:22px; padding:8px 18px; margin-bottom:8px;">
-          <span style="font-size:19px; line-height:1;">☕</span>
-          <span style="font-size:14.5px; font-weight:800; color:var(--gold); letter-spacing:0.2px;">Pauses à heures fixes</span>
-        </div>
-        <div class="section-sub" style="margin-top:0;">À l'heure de ta pause, ton PC te le dit : une fois ton appel terminé, tu réponds à la question. Tu peux revenir quand tu veux.</div>
-        <div id="pausesFixesBonus" style="font-size:13.5px; color:var(--gold); margin-top:10px; font-weight:600;"></div>
+        <div id="pausesFixesBonus" style="font-size:14px; color:var(--gold); font-weight:700;"></div>
         <div id="pausesFixesDepart" style="font-size:13.5px; color:var(--gold); margin-top:8px; font-weight:600;"></div>
       </div>
 
@@ -3627,7 +3622,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-02-r417';
+const APP_VERSION = '2026-12-02-r418';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -5839,7 +5834,13 @@ function renderScheduleHint(){
   if(config.fridayLunch && config.fridayLunch.enabled){
     html += `<div class="sd-row" style="margin-top:8px;"><div class="sd-chip" style="border-color:var(--accent-dim);"><span class="sd-lbl">Vendredi</span><b>Déjeuner ${config.fridayLunch.start}–${config.fridayLunch.end} (2h)</b></div></div>`;
   }
-  el.innerHTML = html;
+  // r418 — Pauses à heures fixes : les heures réglées sur la page de contrôle du PC (envoyées par le module) s'affichent à l'agent.
+  let htmlAgent = html;
+  try{
+    const ph = (config.pausesMode === 'fixes' && window.__pauseHoraires) || [];
+    if(ph.length) htmlAgent += '<div class="sd-row" style="margin-top:8px;">' + ph.map(p=>`<div class="sd-chip" style="border-color:rgba(255,215,0,0.45);"><span class="sd-lbl">☕ Pause</span><b>${p.h} · ${p.d} min</b></div>`).join('') + '</div>';
+  }catch(e){}
+  el.innerHTML = htmlAgent;
   const elAdmin = document.getElementById('scheduleDetailAdmin');
   if(elAdmin) elAdmin.innerHTML = html;
 }
@@ -9412,18 +9413,33 @@ function freeBreakUsageToday(events, dateStr){
 // r415 — Écran de l'agent en mode « pauses à heures fixes » + envoi du bonus du jour au module des pauses du PC.
 function majPausesFixes(dateStr, bonusMin){
   const m = Math.max(0, Math.floor(Number(bonusMin) || 0));
+  window.__pauseBonusMin = m;
   const b = document.getElementById('pausesFixesBox');
   if(b){
-    b.style.display = 'block';
+    // r418 — une seule ligne : la prochaine pause (heure réglée sur la page de contrôle du PC) + le bonus gagné
+    const ph = window.__pauseHoraires || [], maint = toMinutes(nowTimeStr().slice(0,5));
+    const proch = ph.find(p => toMinutes(p.h) > maint);
+    let txt = '';
+    if(proch) txt = '☕ Prochaine pause : <b>' + proch.h + '</b> (' + proch.d + ' min)' + (m > 0 ? ' <span style="opacity:.85;">+ <b>' + m + ' min</b> de bonus</span>' : '');
+    else if(ph.length) txt = '☕ Plus de pause aujourd\'hui' + (m > 0 ? ' · 🎁 <b>' + m + ' min</b> de bonus gagnées' : '');
+    else if(m > 0) txt = '🎁 <b>+' + m + ' min</b> de bonus de pause gagnées aujourd\'hui';
+    b.style.display = txt ? 'block' : 'none';
     const t = document.getElementById('pausesFixesBonus');
-    if(t) t.innerHTML = m > 0
-      ? '🎁 <b>+' + m + ' min</b> de pause bonus gagnées aujourd\'hui. Elles s\'ajoutent à ta prochaine pause. Ce que tu ne prends pas est perdu.'
-      : '🎁 Chaque ' + ptsAff(pausePointsPalier()) + ' point(s) gagné(s) aujourd\'hui = +' + pauseMinutesPalier() + ' min sur ta prochaine pause.';
+    if(t) t.innerHTML = txt;
   }
   try{ window.postMessage({ pauseBonus: { jour: dateStr, minutes: m } }, location.origin); }catch(e){}
 }
 // r416 — Le module des pauses du PC dit combien de minutes de bonus n'ont été attribuées à aucune pause (toutes les pauses du jour sont passées).
 // L'agent PEUT partir ce temps plus tôt : le départ anticipé n'est alors pas retenu (voir departAnticipe).
+window.addEventListener('message', e => {
+  try{
+    if(e.source !== window || e.origin !== location.origin || !e.data || !e.data.pauseHoraires || !Array.isArray(e.data.pauseHoraires.pauses)) return;
+    const l = e.data.pauseHoraires.pauses.filter(p => p && /^\d{2}:\d{2}$/.test(String(p.h)) && Number(p.d) > 0).map(p => ({ h: p.h, d: Math.floor(Number(p.d)) }));
+    const avant = JSON.stringify(window.__pauseHoraires || []);
+    window.__pauseHoraires = l;
+    if(JSON.stringify(l) !== avant){ try{ renderScheduleHint(); }catch(x){} try{ if(window.__pauseBonusMin != null) majPausesFixes(todayStr(), window.__pauseBonusMin); }catch(x){} }
+  }catch(x){}
+});
 window.addEventListener('message', async e => {
   try{
     if(e.source !== window || e.origin !== location.origin || !e.data || !e.data.pauseRestant) return;
