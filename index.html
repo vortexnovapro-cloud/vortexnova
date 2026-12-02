@@ -4998,7 +4998,7 @@ async function storageSet(key, value){
     // silence — l'écran se comportait comme si tout était enregistré (formulaire vidé, etc.) alors que
     // RIEN n'avait été sauvegardé. Vu que ce sont des données de paie, on prévient toujours, clairement.
     console.error('storageSet error:', e);
-    try{ authVerifierSessionApresRefus(e); }catch(_){}
+    try{ authVerifierSessionApresRefus(e, String(key).indexOf('contratSoumis:') === 0); }catch(_){}
     showToast("⚠️ Échec de l'enregistrement — vérifie ta connexion et réessaie. Rien n'a été sauvegardé.", 'warn', 7000);
     return null;
   } finally {
@@ -5241,6 +5241,17 @@ function checkStorageAvailable(){
 // ============================================================
 function isIndependant(agent){
   return config.agentsIndep && config.agentsIndep[agent] === true;
+}
+// 👻 Carte d'un indépendant « non comptée » : l'admin la voit en transparence, personne d'autre ne la voit,
+// et son chiffre n'entre plus dans le bilan du jour ni dans l'image envoyée sur WhatsApp. La paie n'est pas touchée.
+function isCarteMasquee(agent){
+  return isIndependant(agent) && !!(config.agentsCarteMasquee && config.agentsCarteMasquee[agent] === true);
+}
+async function toggleCarteIndep(name){
+  if(!config.agentsCarteMasquee) config.agentsCarteMasquee = {};
+  if(isCarteMasquee(name)) delete config.agentsCarteMasquee[name]; else config.agentsCarteMasquee[name] = true;
+  await saveConfigSilent();
+  renderAgentChips();
 }
 function isSupervisor(agent){
   return config.agentsSupervisor && config.agentsSupervisor[agent] === true;
@@ -6214,6 +6225,7 @@ function renderAgentChips(){
     chip.innerHTML = `<div class="st-head"><div class="st-av">${initiale}</div><div class="st-id"><b class="st-name">${esc3(name)}${isTestAgentName(name)?' 🧪':''}${hasPw?' 🔒':''}</b><span class="st-pills">${pills.join('') || '<span class="st-none">Aucun statut particulier</span>'}</span></div></div>
       <details class="st-det" open><summary>Profil et paie</summary>
         ${ROW('Indépendant','Pas de pointage, payé au contrat', SW('toggleIndependant', indep))}
+        ${indep ? ROW('Compter et afficher sa carte','Décoché : carte en transparence pour toi seul, chiffre retiré du bilan et de l\'image', SW('toggleCarteIndep', !isCarteMasquee(name))) : ''}
         ${ROW('Sans objectif','Payé dès le 1er contrat', SW('toggleNoObjectif', noObj))}
         ${ROW('🧭 Que vend-il ?','Un seul réglage : il pilote aussi son autorisation Ilek', CHOIX3(name))}
         ${isEnergieSeule(name) ? ROW('👁️ Afficher l\'assistance','Montrer ses blocs assistance dans son espace', SW('toggleEnergieAfficheAssist', !assistanceMasquee(name))) : ''}
@@ -12501,7 +12513,7 @@ async function exportObjectifSnapshotPDF(){
   if(btn){ btn.disabled = true; btn.textContent = '⏳ Préparation...'; }
   try{
     await ensureJsPDF();
-    const cartes = Array.from(source.querySelectorAll('.objsnap-card')).map(c => c.outerHTML);
+    const cartes = Array.from(source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)')).map(c => c.outerHTML);
     const grilleEl = source.querySelector('div[style*="grid-template-columns"]');
     const ouvrir = grilleEl ? `<div style="${grilleEl.getAttribute('style')}">` : '<div style="display:grid; gap:14px;">';
     const avantGrille = (grilleEl && grilleEl.previousElementSibling) ? grilleEl.previousElementSibling.outerHTML : '';
@@ -12603,7 +12615,7 @@ async function exportObjectifSnapshotImage(hq){
     // On récupère les cartes une à une pour pouvoir les répartir sur plusieurs images si l'ensemble
     // ferait une bande trop haute (voir planifierPagesExport). Le bandeau d'alerte éventuel qui
     // précède la grille est conservé sur la première page uniquement.
-    const cartes = Array.from(source.querySelectorAll('.objsnap-card')).map(c => c.outerHTML);
+    const cartes = Array.from(source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)')).map(c => c.outerHTML);
     const grilleEl = source.querySelector('div[style*="grid-template-columns"]');
     const ouvrir = grilleEl ? `<div style="${grilleEl.getAttribute('style')}">` : '<div style="display:grid; gap:14px;">';
     const avantGrille = (grilleEl && grilleEl.previousElementSibling) ? grilleEl.previousElementSibling.outerHTML : '';
@@ -12713,7 +12725,7 @@ async function exportBriefingImage(sourceId, btnId, titleText, badgeText, filena
     // large et devient illisible après la compression de WhatsApp. On élargit donc les cartes (390 px
     // au lieu de 296) et on limite à 4 colonnes : l'image est plus haute, mais chaque mot est écrit
     // avec bien plus de pixels — et c'est ça qui se lit sur un téléphone.
-    const cardCount = source.querySelectorAll('.objsnap-card').length || 1;
+    const cardCount = source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)').length || 1;
     const cols = Math.max(2, Math.min(4, Math.round(Math.sqrt(cardCount * 1.1))));
     const wrapWidth = cols * 390 + 56;
 
@@ -13060,7 +13072,9 @@ async function renderObjectifSnapshot(){
   // si égalité — équipe et indépendants mélangés dans le même classement, comme sur l'écran "jour unique".
   rows.sort((a,b)=> b.totalRealized !== a.totalRealized ? b.totalRealized - a.totalRealized : a.agent.localeCompare(b.agent));
 
-  const rowsWithAnyObj = rows.filter(r=>r.daysWithObjective > 0);
+  const masqR = r => r.isIndep && isCarteMasquee(r.agent);
+  const rowsCompteR = rows.filter(r=>!masqR(r));
+  const rowsWithAnyObj = rowsCompteR.filter(r=>r.daysWithObjective > 0);
   const totalTargetRange = rowsWithAnyObj.reduce((s,r)=>s+r.totalObjective, 0);
   // ⚠️ BUG CORRIGÉ — le réalisé ne comptait que les agents ayant fixé un objectif au moins un jour,
   // alors que le mode « jour unique » compte TOUT LE MONDE (voir le commentaire « Réalisé = TOUT LE
@@ -13068,8 +13082,8 @@ async function renderObjectifSnapshot(){
   // les contrats des agents qui ne fixent jamais d'objectif disparaissaient du grand chiffre, et la
   // mention « dont X faits par les indépendants » — elle, complète — pouvait dépasser le total
   // affiché juste au-dessus. L'objectif, lui, reste bien la somme des seuls objectifs fixés.
-  const totalRealizedRange = rows.reduce((s,r)=>s+r.totalRealized, 0);
-  const indepRealizedRange = rows.filter(r=>r.isIndep).reduce((s,r)=>s+r.totalRealized, 0);
+  const totalRealizedRange = rowsCompteR.reduce((s,r)=>s+r.totalRealized, 0);
+  const indepRealizedRange = rowsCompteR.filter(r=>r.isIndep).reduce((s,r)=>s+r.totalRealized, 0);
 
   let html = `<div class="section-sub" style="margin-top:-4px; margin-bottom:10px;">Du ${dateList[0]} au ${dateList[dateList.length-1]} (${dateList.length} jour${dateList.length>1?'s':''}).</div>`;
   html += renderVisReelSquareCard(totalRealizedRange, totalTargetRange, rowsWithAnyObj.length, indepRealizedRange, `${dateList[0]}_${dateList[dateList.length-1]}`);
@@ -13081,14 +13095,15 @@ async function renderObjectifSnapshot(){
   const dernierJourPeriode = dateList[dateList.length - 1];
   rows.forEach(r=>{
     if(r.totalRealized === 0 && r.daysWithObjective === 0 && !estSousContrat(r.agent, dernierJourPeriode, false)) return;
+    if(masqR(r) && container.id !== 'objectifSnapshot') return;
     const hasAny = r.daysWithObjective > 0;
     const rate = hasAny ? Math.round((r.daysHit/r.daysWithObjective)*100) : 0;
     const barColor = !hasAny ? 'var(--muted)' : (rate>=100 ? 'var(--green)' : (rate>=50 ? 'var(--amber)' : 'var(--red)'));
-    html += `<div style="padding:14px; border-radius:12px; background:var(--panel2); border:1px solid ${hasAny && rate>=100 ? 'rgba(52,183,116,0.45)' : (r.isIndep ? 'rgba(155,89,182,0.3)' : 'var(--border)')};">
+    html += `<div class="${masqR(r)?'objsnap-masquee':''}" style="${masqR(r)?'opacity:.4; ':''}padding:14px; border-radius:12px; background:var(--panel2); border:1px solid ${hasAny && rate>=100 ? 'rgba(52,183,116,0.45)' : (r.isIndep ? 'rgba(155,89,182,0.3)' : 'var(--border)')};">
       <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:10px;">
         <b style="font-size:15px;">${r.agent}</b>
         <span style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
-          ${r.isIndep ? '<span class="tag independant">Indé</span>' : ''}
+          ${r.isIndep ? '<span class="tag independant">Indé</span>' : ''}${masqR(r) ? '<span class="tag warn">non comptée</span>' : ''}
           <span class="tag ${!hasAny?'absent':(rate>=100?'ok':(rate>=50?'warn':'late'))}">${hasAny ? `${r.daysHit}/${r.daysWithObjective} jours atteints` : 'Aucun objectif fixé'}</span>
         </span>
       </div>
@@ -13165,21 +13180,25 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
   };
   rows = rows.map(auProduitDuJour);
   indepRows = indepRows.map(auProduitDuJour);
+  // 👻 Carte « non comptée » : seule la vue admin la garde (en transparence) ; les totaux ne la comptent jamais.
+  if(container.id !== 'objectifSnapshot') indepRows = indepRows.filter(r=>!isCarteMasquee(r.agent));
   const allDayRows = rows.concat(indepRows);
-  const rowsWithObj = allDayRows.filter(r=>r.objective > 0);
+  const compteDay = r => !(r.isIndep && isCarteMasquee(r.agent));
+  const allDayRowsCompte = allDayRows.filter(compteDay);
+  const rowsWithObj = allDayRowsCompte.filter(r=>r.objective > 0);
   const totalTargetDay = rowsWithObj.reduce((s,r)=>s+r.objective, 0);
-  const totalRealizedDay = Math.round(allDayRows.reduce((s,r)=>s+r.realized, 0) * 100) / 100;
-  const indepRealizedDay = Math.round(indepRows.reduce((s,r)=>s+r.realized, 0) * 100) / 100;
+  const totalRealizedDay = Math.round(allDayRowsCompte.reduce((s,r)=>s+r.realized, 0) * 100) / 100;
+  const indepRealizedDay = Math.round(indepRows.filter(compteDay).reduce((s,r)=>s+r.realized, 0) * 100) / 100;
   // ⚡ r376 — Deux cercles : chaque agent compte dans le cercle de SON produit principal (assistance, ou
   // énergie pour « énergie uniquement » / « énergie + assistance en bonus » — même règle que les classements).
   // Un agent mixte compte en assistance seulement. Réalisé = tout le monde de ce produit ; visé = ceux qui ont fixé un objectif.
-  const rowsAssistDay = allDayRows.filter(r=>!r.energieSeule);
+  const rowsAssistDay = allDayRowsCompte.filter(r=>!r.energieSeule);
   // Cercle Énergie : TOUTES les énergies faites ce jour-là comptent, y compris celles d'un agent « mixte »
   // (assistance principale + énergie en plus), qui reste dans le cercle Assistance pour son assistance.
   // Pour lui, le visé énergie du jour n'existe que s'il en a fixé un (même règle que l'assistance :
   // réalisé = tout le monde, visé = ceux qui ont un objectif).
   // En points : un seul total par agent, donc un seul cercle d'équipe.
-  const rowsEnerDay = (BP ? [] : allDayRows)
+  const rowsEnerDay = (BP ? [] : allDayRowsCompte)
     .map(r=> r.energieSeule ? r : Object.assign({}, r, { realized: enerIci(r.agent, dateStr), objective: objEnergieJour(r.agent, dateStr) }))
     .filter(r=> r.energieSeule || r.realized > 0 || r.objective > 0);
   const sumReal = (l)=> l.reduce((s,r)=>s+r.realized, 0);
@@ -13451,10 +13470,10 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
   // 0 contrat. Cette moyenne sert ensuite à dire qui est « au-dessus » ou « en dessous de la
   // moyenne » : elle félicitait et sanctionnait sur un repère faussé. On divise maintenant par ceux
   // qui ont réellement travaillé ce jour-là.
-  const activeDay = combinedDayRows.filter(r => (r.realized || 0) > 0);
+  const activeDay = combinedDayRows.filter(r => (r.realized || 0) > 0 && compteDay(r));
   const teamAvgToday = activeDay.length
     ? activeDay.reduce((s, r) => s + (r.realized || 0), 0) / activeDay.length : 0;
-  const bestToday = combinedDayRows.reduce((m, r) => Math.max(m, r.realized || 0), 0);
+  const bestToday = combinedDayRows.filter(compteDay).reduce((m, r) => Math.max(m, r.realized || 0), 0);
 
   const dayOverDayMap = {};
   await Promise.all(combinedDayRows.map(async r=>{
@@ -13637,14 +13656,14 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
       const podiumColor = podiumBorderColor(allRankByAgent[r.agent]?.rank);
       const cardBorder = podiumColor ? `2px solid ${podiumColor}` : `1px solid ${hit?'rgba(79,157,120,0.4)':'rgba(155,89,182,0.3)'}`;
       const cardShadow = `0 2px 10px rgba(0,0,0,0.18)${podiumColor ? `, 0 0 14px ${podiumColor}40` : ''}`;
-      html += `<div class="objsnap-card" style="font-family:'Inter',sans-serif; padding:19px; border-radius:18px; background:var(--panel2); border:${cardBorder}; box-shadow:${cardShadow};">
+      html += `<div class="objsnap-card${isCarteMasquee(r.agent)?' objsnap-masquee':''}" style="font-family:'Inter',sans-serif; padding:19px; border-radius:18px; background:var(--panel2); border:${cardBorder}; box-shadow:${cardShadow};${isCarteMasquee(r.agent)?' opacity:.4;':''}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:8px; min-width:150px; flex:1;">
             ${agentAvatarHtml(r.agent, 34)}
             ${podiumColor ? `<span title="${allRankByAgent[r.agent].rank}${allRankByAgent[r.agent].rank===1?'er':'e'} du classement" style="cursor:help; flex-shrink:0;">${rankEmoji(allRankByAgent[r.agent].rank, allRankByAgent[r.agent].total)}</span>` : ''}
             <b style="font-size:16.5px; font-weight:700; letter-spacing:-0.1px; flex:1; min-width:0; white-space:normal; overflow-wrap:anywhere; line-height:1.25;">${r.agent}</b>
           </div>
-          <span class="tag independant" style="white-space:nowrap; flex-shrink:0;">Indé</span>
+          <span class="tag independant" style="white-space:nowrap; flex-shrink:0;">Indé</span>${isCarteMasquee(r.agent)?' <span class="tag warn" style="white-space:nowrap; flex-shrink:0;">non comptée</span>':''}
         </div>
         <div style="display:flex; align-items:center; flex-wrap:wrap; gap:6px; min-height:28px; margin:-4px 0 12px;">${streakBadge}${objectiveStreakBadge}</div>
         ${hasObj
@@ -38801,12 +38820,41 @@ function authMessageErreur(raison){
 // on vérifie si la session est encore valable (en demandant un jeton neuf). Si non : écran de connexion.
 let authVerifEnCours = false;
 let authSessionPerdue = false;
-async function authVerifierSessionApresRefus(e){
+// Réparation automatique de la mémoire locale de Chrome (cas Modou puis Kone le 02/12) : sur certains PC,
+// cette copie locale se dérègle et renvoie « permission refusée » alors que le compte et les règles sont bons.
+// Garde-fous : (1) seulement sur les contrats, (2) jamais s'il reste des envois en attente (rien n'est perdu),
+// (3) une seule tentative par heure et par navigateur (pas de boucle).
+async function authReparerMemoireLocale(){
+  try{
+    const dernier = Number(localStorage.getItem('vn_derniereReparation') || 0);
+    if(Date.now() - dernier < 3600000) return false;
+  }catch(e){}
+  let etat = 'bloque';
+  try{
+    etat = await Promise.race([
+      db.waitForPendingWrites().then(()=> 'ok'),
+      new Promise(r=> setTimeout(()=> r('bloque'), 10000))
+    ]);
+  }catch(e){ etat = 'bloque'; }
+  if(etat !== 'ok'){
+    try{ showToast("⚠️ Des envois sont en attente sur ce poste : rien n'a été effacé. Préviens ton responsable.", 'warn', 9000); }catch(e){}
+    return false;
+  }
+  try{ localStorage.setItem('vn_derniereReparation', String(Date.now())); }catch(e){}
+  try{ showToast('🔧 Réparation de la mémoire locale… la page va se recharger.', 'warn', 5000); }catch(e){}
+  try{
+    await db.terminate();
+    await db.clearPersistence();
+  }catch(err){ console.warn('réparation mémoire locale', err); }
+  location.reload();
+  return true;
+}
+async function authVerifierSessionApresRefus(e, reparer){
   if(!e || e.code !== 'permission-denied' || authVerifEnCours) return false;
   authVerifEnCours = true;
   try{
     const u = firebase.auth().currentUser;
-    if(u){ try{ await u.getIdToken(true); return false; }catch(err){ /* jeton refusé : session perdue */ } }
+    if(u){ try{ await u.getIdToken(true); if(reparer){ await authReparerMemoireLocale(); } return false; }catch(err){ /* jeton refusé : session perdue */ } }
     authSessionPerdue = true;
     try{ await firebase.auth().signOut(); }catch(_){}
     authAfficherEcran('Ta session a expiré. Reconnecte-toi avec ton prénom et ton mot de passe.');
@@ -41454,7 +41502,7 @@ async function renderAssistanceHistory(){
         ctListe = l; ctRendreListe();
       }, function(e){
         console.warn('contrats agent :', e);
-        try{ authVerifierSessionApresRefus(e); }catch(_){}
+        try{ authVerifierSessionApresRefus(e, true); }catch(_){}
         ctUnsub = null;
         var el = document.getElementById('ctListe');
         if(el) el.innerHTML = '<div class="empty">Lecture impossible : ' + esc(e && e.message ? e.message : e) + '</div>';
