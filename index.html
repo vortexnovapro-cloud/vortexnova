@@ -6316,7 +6316,7 @@ function ilekSalaireDe(agent, R){
 // ═══ r412 — LES MOIS PASSÉS NE BOUGENT PLUS ═══
 // Chaque changement d'un réglage de paie (profil, salaire, prime, prix, objectif) garde la valeur d'avant, avec la date.
 // Un mois terminé se calcule toujours avec les réglages qu'il avait à sa fin ; le mois en cours avec les réglages actuels.
-const REGL_PAIE_CLES = ['agentsEnergieSeule','agentsEnergieBonus','agentsNoObjectif','ilekSalaire','ilekSalaireDefaut','pointsValeurs','pointsPrix','pointsPrixAgent','pointsObjectifs','pointsSupPaliers','pointsSupPaliersAgent'];
+const REGL_PAIE_CLES = ['agentsEnergieSeule','agentsEnergieBonus','agentsNoObjectif','ilekSalaire','ilekSalaireDefaut','pointsValeurs','pointsPrix','pointsPrixAgent','montantsIndep','pointsObjectifs','pointsSupPaliers','pointsSupPaliersAgent'];
 function reglPhoto(c){
   const copie = v => v === undefined || v === null ? null : JSON.parse(JSON.stringify(v));
   const o = {}, pc = (c && c.prodConfig) || {};
@@ -15556,14 +15556,14 @@ async function computeAgentRealTimeSalary(agent, year, month, prorata, dateRange
       const nonPayes = (decRT && decRT.active) ? (await window.pointsJusquau(agent, mvRT, veilleDe(decRT.switchDate))).total : 0;
       const objRT = ptsObjectifAgent(agent, year, month);
       // Commission de la fenêtre = commission au dernier jour − commission à la veille du premier jour.
-      const comAu = async jour => ptsPaieAgent(agent, pay, (await window.pointsJusquau(agent, mvRT, jour)).total, objRT, nonPayes).montant;
+      const comAu = async jour => { const pj = await window.pointsJusquau(agent, mvRT, jour); return ptsPaieAgent(agent, pay, pj.total, objRT, nonPayes, pj).montant; };
       contractPart = isFullMonthToDate
-        ? ptsPaieAgent(agent, pay, (await window.pointsDuMois(agent, mvRT)).total, objRT, nonPayes).montant
+        ? await (async ()=>{ const pm = await window.pointsDuMois(agent, mvRT); return ptsPaieAgent(agent, pay, pm.total, objRT, nonPayes, pm).montant; })()
         : (await comAu(dateRange.to)) - (await comAu(veilleDe(dateRange.from)));
     }
-    const totalRT = (await window.pointsDuMois(agent, `${year}-${String(month).padStart(2,'0')}`)).total;
+    const pmRT = await window.pointsDuMois(agent, `${year}-${String(month).padStart(2,'0')}`), totalRT = pmRT.total;
     const objectifRT = ptsObjectifAgent(agent, year, month);
-    const comRT = ptsPaieAgent(agent, pay, totalRT, objectifRT, 0);
+    const comRT = ptsPaieAgent(agent, pay, totalRT, objectifRT, 0, pmRT);
     ptsRT = { total: totalRT, objectif: objectifRT, prix: comRT.prix, pointsPayes: comRT.pointsPayes, objectifManquant: comRT.objectifManquant,
       reste: Math.round(Math.max(0, objectifRT - totalRT) * 100) / 100 };
   }
@@ -22274,12 +22274,34 @@ function ptsPrixAgentDe(agent, mois){
   const v = (reglPaie(mois).pointsPrixAgent || {})[agent], n = v === '' || v == null ? NaN : Number(v);
   return n >= 0 ? n : ptsPrixGeneral(mois);
 }
-function ptsPaieAgent(agent, pay, total, objectif, pointsNonPayes){
+// 02/12 — Indépendant : montants réglés PAR CONTRAT (assistance, énergie). Case vide = prix du point habituel.
+// Le prix du point de chaque produit s'en déduit : montant ÷ valeur en points (assistance 0,25 ; énergie 1).
+function ptsPrixIndepProduits(agent, mois){
+  const g = ptsPrixAgentDe(agent, mois), m = (reglPaie(mois).montantsIndep || {})[agent] || {};
+  const nv = x => (x === '' || x == null || isNaN(x) || Number(x) < 0) ? null : Number(x);
+  const na = nv(m.assistance), ne = nv(m.energie);
+  const va = Number(ptsValeurAssistance(mois)) || 0, ve = Number((window.ptsValeurs(mois) || {}).energie) || 0;
+  return { assistance: (na != null && va > 0) ? na / va : g, energie: (ne != null && ve > 0) ? ne / ve : g,
+           montantAssistance: na, montantEnergie: ne, perso: na != null || ne != null };
+}
+function ptsPaieAgent(agent, pay, total, objectif, pointsNonPayes, detail){
   const prix = ptsPrixAgentDe(agent, pay.moisRegl);
   const sansObjectif = !!pay.isIndep || !!pay.noObjectif;
   const manquant = !sansObjectif && !(objectif > 0);
   const seuil = Math.max(sansObjectif ? 0 : objectif, Number(pointsNonPayes) || 0);
   const pointsPayes = manquant ? 0 : Math.round(Math.max(0, total - seuil) * 100) / 100;
+  if(pay.isIndep && detail && !manquant){
+    const px = ptsPrixIndepProduits(agent, pay.moisRegl);
+    if(px.perso){
+      const tot = Number(total) || 0;
+      let e = Number(detail.energie) || 0, a = Number(detail.assistance) || 0;
+      // Points sans produit connu (projection, retenue d'excédent) : répartis comme les vrais points ; sinon comptés en assistance.
+      if(e + a > tot && e + a > 0){ const f = tot / (e + a); e *= f; a *= f; }
+      else a += Math.max(0, tot - e - a);
+      const montant = tot > 0 ? Math.round((e * px.energie + a * px.assistance) * (pointsPayes / tot)) : 0;
+      return { prix: pointsPayes > 0 ? Math.round(montant / pointsPayes * 100) / 100 : px.assistance, pointsPayes, montant, objectifManquant: manquant, parProduit: px };
+    }
+  }
   return { prix, pointsPayes, montant: Math.round(pointsPayes * prix), objectifManquant: manquant };
 }
 
@@ -22291,7 +22313,7 @@ async function ptsComFenetre(agent, du, au){
   const veille = d => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - 1); return todayStr(x); };
   const nonPayes = (dec && dec.active && !dec.fullMonth) ? (await window.pointsJusquau(agent, mois, veille(dec.switchDate))).total : 0;
   const apres = await window.pointsJusquau(agent, mois, au), avant = await window.pointsJusquau(agent, mois, veille(debut));
-  const a = ptsPaieAgent(agent, pay, apres.total, objectif, nonPayes), b = ptsPaieAgent(agent, pay, avant.total, objectif, nonPayes);
+  const a = ptsPaieAgent(agent, pay, apres.total, objectif, nonPayes, apres), b = ptsPaieAgent(agent, pay, avant.total, objectif, nonPayes, avant);
   const gratuit = !!(dec && dec.active && dec.fullMonth);
   const montant = gratuit ? 0 : a.montant - b.montant;
   const points = { total: Math.round((apres.total - avant.total) * 100) / 100, objectif, prix: a.prix, fenetre: true,
@@ -22328,7 +22350,7 @@ async function monthlyObjectifStatus(agent, year, month, realizedOverride, ptsEn
     // En points, le total vient toujours des contrats (assistances payables + énergies) : l'ancien « réalisé » en contrats est ignoré.
     const d = await window.pointsDuMois(agent, year + '-' + String(month).padStart(2, '0'));
     const objectif = ptsObjectifAgent(agent, year, month), realized = Math.round((d.total + (Number(ptsEnPlus) || 0)) * 100) / 100;
-    const com = ptsPaieAgent(agent, pay, realized, objectif, 0);
+    const com = ptsPaieAgent(agent, pay, realized, objectif, 0, d);
     const atteint = objectif > 0 && realized >= objectif;
     return { agent, objectif, realized, atteint, extraCount: atteint ? Math.round((realized - objectif) * 100) / 100 : 0,
       primeObjectif: (atteint && !pay.isIndep) ? pay.primeObjectifJour : 0, primeExtra: com.montant, prixPoint: com.prix, pointsPayes: com.pointsPayes, objectifManquant: com.objectifManquant,
@@ -22810,7 +22832,7 @@ function retourMoisVente(r){ const m = String((r && (r.moisVente || r.originMont
 function retourDH(agent, r, moisPaie){
   const m = retourMoisVente(r);
   if(!m) return null;
-  return m <= '2026-10' ? 150 : (m === '2026-11' ? 100 : ptsValeurAssistance(moisPaie) * ptsPrixAgentDe(agent, moisPaie));
+  return m <= '2026-10' ? 150 : (m === '2026-11' ? 100 : (isIndependant(agent) && ptsPrixIndepProduits(agent, moisPaie).montantAssistance != null ? ptsPrixIndepProduits(agent, moisPaie).montantAssistance : ptsValeurAssistance(moisPaie) * ptsPrixAgentDe(agent, moisPaie)));
 }
 function retourPoints(agent, r, moisPaie){
   const m = retourMoisVente(r);
@@ -22894,7 +22916,7 @@ async function estimateSalaryMonthReal(agent, year, month, assiduiteAcquise, pay
     } else if(dec && dec.active){
       const veille = new Date(dec.switchDate + 'T00:00:00'); veille.setDate(veille.getDate() - 1);
       const avant = await window.pointsJusquau(agent, year + '-' + String(month).padStart(2, '0'), todayStr(veille));
-      com = ptsPaieAgent(agent, pay, st.realized, st.objectif, avant.total);
+      com = ptsPaieAgent(agent, pay, st.realized, st.objectif, avant.total, st.points);
       decouverteInfo = { switchDate: dec.switchDate, preCount: avant.total, preAmt: 0, postCount: Math.round(Math.max(0, st.realized - avant.total) * 100) / 100, enPoints: true };
     }
     const manualPrimes = await getManualPrimes(agent, year, month);
@@ -26670,7 +26692,7 @@ function renderCashSim(monthlyTargetOverride){
     objectif = ptsObjectifAgent(agentSim, nowSim.getFullYear(), nowSim.getMonth()+1);
     atteint = !pay.isIndep && objectif > 0 && ptsSim >= objectif;
     extraCount = 0;
-    comSim = ptsPaieAgent(agentSim, pay, ptsSim, objectif, 0);
+    comSim = ptsPaieAgent(agentSim, pay, ptsSim, objectif, 0, { energie: 0, assistance: ptsSim });
     const jourExact = ((pay.isIndep ? 0 : pay.baseSalary + pay.primeFixeMensuelle) + comSim.montant) / daysMonth;
     simDay = Math.round(jourExact);
     simWeek = Math.round(jourExact * daysWeek);
@@ -27910,7 +27932,13 @@ async function renderAgentPayTable(){
     const champPts = (cle, val, ph, unite, titre)=> `<div class="rm-lig"><span class="t">${titre}</span><span class="rm-num"><input data-pts-carte="${cle}" data-nom="${nom}" type="number" min="0" step="${cle === 'prix' ? 10 : 0.25}" value="${val ?? ''}" placeholder="${ph}"><span>${unite}</span></span></div>`;
     const blocFixe = `<div class="rm-bloc"><h4>🏦 Salaire fixe <span style="font-weight:600;color:var(--muted);font-size:11.5px;">(${princ ? 'son salaire se règle dans Énergies' : 'salaire de son produit principal : Prime'})</span></h4>${champ('baseSalary', p.baseSalary, 'DH / mois', 'Fixe par mois')}${champ('primeFixeMensuelle', p.primeFixeMensuelle, 'DH / mois', 'Prime fixe par mois')}${brutNote}</div>`;
     const blocAssid = `<div class="rm-bloc"><h4>✅ Assiduité</h4>${champ('primeAssiduite', p.primeAssiduite, 'DH', 'Prime si aucun retard ni absence')}</div>`;
-    const blocComm = enP
+    const blocMontantsIndep = (()=>{
+      const pxv = Number(ptsValeurAssistance()) || 0, g = ptsPrixAgentDe(agent), mi = (config.montantsIndep || {})[agent] || {};
+      const defA = Math.round(pxv * g * 100) / 100, defE = g;
+      const ch = (f, val, ph, titre)=> `<div class="rm-lig"><span class="t">${titre}</span><span class="rm-num"><input data-pts-montant="${f}" data-nom="${nom}" type="number" min="0" step="5" value="${val ?? ''}" placeholder="${ph}" oninput="ptsIndepRecapMaj(this)"><span>DH</span></span></div>`;
+      return `<div class="rm-bloc" data-indep-bloc="1"><h4>💵 Montants par contrat (indépendant)</h4>${ch('assistance', mi.assistance, defA, 'Une assistance rapporte')}${ch('energie', mi.energie, defE, 'Une énergie rapporte')}<div class="rm-hint" data-indep-recap="1" style="margin-top:8px;">${ptsIndepRecapHtml(mi.assistance, mi.energie, defA, defE)}</div></div>`;
+    })();
+    const blocComm = (enP && isIndep) ? blocMontantsIndep : enP
       ? `<div class="rm-bloc"><h4>💵 Prix du point</h4>${champPts('prix', (config.pointsPrixAgent || {})[agent], ptsPrixGeneral(), 'DH', lockObjectif ? 'Par point (dès le 1er)' : 'Par point au-delà de l\'objectif')}<div class="rm-hint">Vide = prix général (${ptsPrixGeneral()} DH).</div></div>`
       : `<div class="rm-bloc"><h4>💵 Commission / bonus assistance (Prime)</h4>${champ('perContract', p.perContract, 'DH', lockObjectif ? 'Par contrat fait (dès le 1er)' : 'Par contrat (après l\'objectif)')}${lockObjectifRow ? '' : champ('perContractBeforeObjectif', p.perContractBeforeObjectif, 'DH', 'Par contrat (avant l\'objectif)')}${lockObjectif ? '<div class="rm-hint">Sans objectif : payé dès le 1er contrat.</div>' : ''}</div>`;
     const blocSup = (isSup || p.supervisorPrimePerContract) ? `<div class="rm-bloc"><h4>📊 ${enP ? 'Supervision' : 'Supervision — assistance (Prime)'}</h4>${enP ? '<div class="rm-hint">Les tranches et montants se règlent dans l\'onglet « 🧮 Points ».</div>' : champ('supervisorPrimePerContract', p.supervisorPrimePerContract, 'DH', 'Prime superviseur par contrat d\'équipe')}${isSup ? `<div class="rm-lig"><span class="t">Base de calcul (prime d'équipe + commission indépendants)</span><span class="rm-num"><select onchange="saveSupervisorBase('${agentKeySafe}', this.value)"><option value="brut" ${c.supervisorNet?'':'selected'}>Brut (retours de facturation non retirés)</option><option value="net" ${c.supervisorNet?'selected':''}>Net (retours de facturation retirés)</option></select></span></div>` : ''}${enP ? '' : supervisorPaliersHtml(agent, agentKeySafe, 'assistance', 'contrats équipe')}</div>`
@@ -28567,7 +28595,34 @@ function ptsCartesActualiser(){
     .forEach(f=>{ try{ f(); }catch(e){ console.warn('actualisation points', e); } });
 }
 // Cases « objectif en points » et « prix du point » des cartes PRIME (enregistrées par le bouton de la page).
+// Récapitulatif (en direct) de ce que donnent les montants choisis pour un indépendant.
+function ptsIndepRecapHtml(a, e, defA, defE){
+  const va = Number(ptsValeurAssistance()) || 0.25, vv = window.ptsValeurs() || {}, ve = Number(vv.energie) || 1, vw = Number(vv.weekend) || 0.5;
+  const num = (x, d)=> (x === '' || x == null || isNaN(x) || Number(x) < 0) ? d : Number(x);
+  const A = num(a, defA), E = num(e, defE), f = x => (Math.round(x * 100) / 100).toLocaleString('fr-FR');
+  const pA = va > 0 ? A / va : 0, pE = ve > 0 ? E / ve : 0;
+  return `<b>Ce que ça donne :</b><br>`
+    + `• 1 assistance = ${f(va)} point → <b>${f(A)} DH</b><br>`
+    + `• 1 énergie (ilek, Premi'Ohm) = ${f(ve)} point → <b>${f(E)} DH</b><br>`
+    + `• 1 énergie Week-End 40 % = ${f(vw)} point → <b>${f(vw * pE)} DH</b><br>`
+    + `• Un retour d'assistance retire <b>${f(A)} DH</b>.<br>`
+    + `• Équivalent en prix du point : assistance ${f(pA)} DH, énergie ${f(pE)} DH.<br>`
+    + `<span style="color:var(--muted);">Case vide = prix du point habituel. Les points (objectif, classements) ne changent pas.</span>`;
+}
+function ptsIndepRecapMaj(input){
+  const bloc = input.closest('[data-indep-bloc]'); if(!bloc) return;
+  const ia = bloc.querySelector('input[data-pts-montant="assistance"]'), ie = bloc.querySelector('input[data-pts-montant="energie"]'), r = bloc.querySelector('[data-indep-recap]');
+  if(!ia || !ie || !r) return;
+  r.innerHTML = ptsIndepRecapHtml(ia.value.replace(',', '.'), ie.value.replace(',', '.'), Number(ia.placeholder) || 0, Number(ie.placeholder) || 0);
+}
 function ptsCollecterCartes(){
+  document.querySelectorAll('#agentPayTable input[data-pts-montant]').forEach(i=>{
+    const a = i.dataset.nom, f = i.dataset.ptsMontant, t = String(i.value).replace(',', '.').trim();
+    const o = Object.assign({}, config.montantsIndep), cur = Object.assign({}, o[a]);
+    if(t === '' || !(Number(t) >= 0)) delete cur[f]; else cur[f] = Number(t);
+    if(Object.keys(cur).length) o[a] = cur; else delete o[a];
+    config.montantsIndep = o;
+  });
   document.querySelectorAll('#agentPayTable input[data-pts-carte]').forEach(i=>{
     const cle = i.dataset.ptsCarte === 'prix' ? 'pointsPrixAgent' : 'pointsObjectifs', a = i.dataset.nom;
     const t = String(i.value).replace(',', '.').trim(), o = Object.assign({}, config[cle]);
