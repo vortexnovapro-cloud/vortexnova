@@ -4998,6 +4998,7 @@ async function storageSet(key, value){
     // silence — l'écran se comportait comme si tout était enregistré (formulaire vidé, etc.) alors que
     // RIEN n'avait été sauvegardé. Vu que ce sont des données de paie, on prévient toujours, clairement.
     console.error('storageSet error:', e);
+    try{ authVerifierSessionApresRefus(e); }catch(_){}
     showToast("⚠️ Échec de l'enregistrement — vérifie ta connexion et réessaie. Rien n'a été sauvegardé.", 'warn', 7000);
     return null;
   } finally {
@@ -38794,6 +38795,25 @@ function authMessageErreur(raison){
   }
 }
 
+// ── Session perdue : on renvoie l'agent à l'écran de connexion au lieu d'une erreur incompréhensible ──
+// Cas vu le 02/12 : la page d'un agent restait ouverte avec une vieille session que Firebase n'accepte plus.
+// Résultat : « Missing or insufficient permissions » partout. Ici, dès qu'un refus de permission arrive,
+// on vérifie si la session est encore valable (en demandant un jeton neuf). Si non : écran de connexion.
+let authVerifEnCours = false;
+let authSessionPerdue = false;
+async function authVerifierSessionApresRefus(e){
+  if(!e || e.code !== 'permission-denied' || authVerifEnCours) return false;
+  authVerifEnCours = true;
+  try{
+    const u = firebase.auth().currentUser;
+    if(u){ try{ await u.getIdToken(true); return false; }catch(err){ /* jeton refusé : session perdue */ } }
+    authSessionPerdue = true;
+    try{ await firebase.auth().signOut(); }catch(_){}
+    authAfficherEcran('Ta session a expiré. Reconnecte-toi avec ton prénom et ton mot de passe.');
+    return true;
+  } finally { authVerifEnCours = false; }
+}
+
 // ── L'écran de connexion ────────────────────────────────────────────────────────────────────────
 function authAfficherEcran(message){
   const gate = document.getElementById('authGate');
@@ -38834,6 +38854,10 @@ async function authValiderFormulaire(){
   if(btn){ btn.disabled = false; btn.textContent = 'Se connecter'; }
   if(!res.ok){ authAfficherEcran(authMessageErreur(res.raison)); return; }
   authMasquerEcran();
+  if(authSessionPerdue){
+    authSessionPerdue = false;
+    try{ if(typeof window.ctRedemarrerEcoute === 'function') window.ctRedemarrerEcoute(); }catch(e){}
+  }
   // La session est ouverte : on démarre l'application, comme après l'ancien signInAnonymously().
   try{ await bootApp(); }catch(e){ console.error('bootApp après connexion', e); }
   authPreselectionnerAgent();
@@ -41430,12 +41454,15 @@ async function renderAssistanceHistory(){
         ctListe = l; ctRendreListe();
       }, function(e){
         console.warn('contrats agent :', e);
+        try{ authVerifierSessionApresRefus(e); }catch(_){}
+        ctUnsub = null;
         var el = document.getElementById('ctListe');
         if(el) el.innerHTML = '<div class="empty">Lecture impossible : ' + esc(e && e.message ? e.message : e) + '</div>';
       });
     }catch(e){ console.warn(e); }
   }
   function ctStop(){ if(ctUnsub){ try{ ctUnsub(); }catch(e){} ctUnsub = null; } }
+  window.ctRedemarrerEcoute = function(){ ctStop(); ctStart(); };
 
   function ctLireFormulaire(){
     function v(id){ var e = document.getElementById(id); return e ? e.value : ''; }
