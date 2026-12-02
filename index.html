@@ -42269,7 +42269,7 @@ async function renderAssistanceHistory(){
     var auj = adD.toDateString(), tests = 0, testsFaits = false;
     var adLib = adD.toLocaleDateString('fr-FR', { weekday:'long', day:'numeric', month:'long' });
     function ctlBloc(prod, titre, estIl){
-      var jour = adTous.filter(function(x){ if(!x.creeLe || new Date(x.creeLe).toDateString() !== auj) return false; if(adEstTest(x)){ if(!testsFaits) tests++; return false; } return produitDe(x) === prod; });
+      var jour = adTous.filter(function(x){ if(!x.creeLe || new Date(x.creeLe).toDateString() !== auj) return false; if(adEstTest(x)){ if(!testsFaits) tests++; return false; } return fournisseurDe(x) === prod; });
       function n(f){ return jour.filter(f).length; }
       var conf = n(function(x){ return x.statut === 'conforme'; }), nc = n(function(x){ return x.statut === 'non_conforme'; }),
           pv = n(function(x){ return x.statut === 'refuse'; }), att = n(function(x){ return x.statut === 'attente' || x.statut === 'derogation'; }),
@@ -42302,7 +42302,7 @@ async function renderAssistanceHistory(){
       '<b style="font-size:13px;">' + esc(adLib) + (adCtlDecal ? '' : ' (aujourd\'hui)') + '</b>' +
       '<button type="button" class="ct-btn ok" ' + (adCtlDecal ? '' : 'disabled ') + 'onclick="adCtlJour(-1)">Jour suivant ▶</button>' +
       (adCtlDecal ? '<button type="button" class="ct-btn ok" onclick="adCtlJour(0)">Aujourd\'hui</button>' : '') + '</div>';
-    h += adNav + ctlBloc('prime', '🔵 Prime', false) + ctlBloc('ilek', '🟢 Ilek', true) +
+    h += adNav + ctlBloc('prime', '🔵 Prime', false) + ctlBloc('ilek', '🟢 Ilek', true) + ctlBloc('ohm', '🟠 Ohm', true) +
       (tests ? '<div style="font-size:12px;color:var(--muted);">🧪 ' + tests + ' contrat(s) de test non comptés</div>' : '');
     h += '</div>';
     // nettoyage des données de test (aperçu d'abord, suppression seulement après confirmation)
