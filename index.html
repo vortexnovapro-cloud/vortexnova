@@ -1431,7 +1431,7 @@ async function tryDeviceGateAdmin(){
         <button class="action-btn" id="btnOut" onclick="logEvent('out')">Départ (fin de journée)</button>
       </div>
 
-      <div class="settings-box" id="freeBreakBox" style="margin-top:18px; text-align:center; border-color:rgba(255,215,0,0.3);">
+      <div class="settings-box" id="freeBreakBox" style="margin-top:18px; text-align:center; border-color:rgba(255,215,0,0.3); display:none;">
         <div style="display:inline-flex; align-items:center; gap:8px; background:rgba(255,215,0,0.12); border:1px solid rgba(255,215,0,0.4); border-radius:22px; padding:8px 18px; margin-bottom:8px;">
           <span style="font-size:19px; line-height:1;">☕</span>
           <span style="font-size:14.5px; font-weight:800; color:var(--gold); letter-spacing:0.2px;">Pause libre</span>
@@ -3622,7 +3622,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-02-r418';
+const APP_VERSION = '2026-12-02-r419';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
