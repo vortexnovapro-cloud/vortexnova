@@ -1968,6 +1968,11 @@ async function tryDeviceGateAdmin(){
           <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;"><input type="date" id="absPcDate"> <button class="action-btn" style="max-width:170px;" onclick="renderAbsencesPcPanel()">Afficher</button></div>
           <div id="absencesPcPanel"><div class="empty" style="padding:14px;">Clique sur « Afficher » pour voir les absences du jour choisi.</div></div>
 
+          <div class="section-title">☕ Pauses des PC (heures fixes) <span style="font-size:12px;opacity:.7;">(détaillées par le PC)</span></div>
+          <div class="section-sub">Toutes les pauses réglées sur la page de contrôle : heure prévue, réponse de l'agent (prise ou refusée), début et retour réels, durée, <b>dépassement</b>, temps non pris, bonus. Le déjeuner (pause d'au moins 45 min) est déjà géré par le pointage du CRM : son dépassement est retenu comme avant. Pour les autres pauses, <b>rien n'est retenu par défaut</b> (« Non compté ») ; « Compter » ajoute le dépassement aux minutes d'inactivité de la paie.</div>
+          <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px; flex-wrap:wrap;"><input type="date" id="pausePcDate"> <button class="action-btn" style="max-width:170px;" onclick="renderPausesPcPanel()">Afficher</button></div>
+          <div id="pausesPcPanel"><div class="empty" style="padding:14px;">Clique sur « Afficher » pour voir les pauses du jour choisi.</div></div>
+
           <div class="section-title">😴 Agents à 0 contrat</div>
           <div class="section-sub">Alerte orange dès aujourd'hui (0 contrat), rouge à partir de 2 jours ouvrés consécutifs.</div>
           <div id="inactiveAgentsPanel"></div>
@@ -3627,7 +3632,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-02-r422';
+const APP_VERSION = '2026-12-02-r423';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -9595,6 +9600,115 @@ async function renderAbsencesPcPanel(){
     h += `<tr style="border-top:1px solid rgba(255,255,255,0.08);"><td>${escapeHtml(x.agent)}</td><td>${escapeHtml(String(x.debut).slice(0,5))}</td><td>${escapeHtml(String(x.fin).slice(0,5))}</td><td>${fmtDureeSec(x.dureeSec)}</td><td>${fmtDureeSec(x.appelSec)}</td><td><b>${fmtDureeSec(x.netSec)}</b></td>`
       + `<td>${x.compte ? '<span class="tag late">Compté</span>' : '<span class="tag ok">Non compté</span>'}</td>`
       + `<td><button type="button" class="action-btn" style="padding:6px 12px; font-size:12.5px;" data-ag="${escapeHtml(x.agent)}" data-id="${escapeHtml(x.id)}" onclick="basculerAbsencePC(this.dataset.ag, document.getElementById('absPcDate').value, this.dataset.id)">${x.compte ? 'Ne plus compter' : 'Compter'}</button></td></tr>`;
+  });
+  el.innerHTML = h + '</tbody></table>';
+}
+// r423 — Pauses à heures fixes détaillées par le module du PC (pauses.js → relais.js → ici), rangées à part (clé « pcp:jour:agent »).
+// Chaque fiche est mise à jour au fil de la pause (réponse, début, retour). « Compter » (pauses hors déjeuner, avec dépassement) ajoute le
+// dépassement comme une période d'inactivité du log du jour (auto_out / auto_in) : la paie la retranche comme les anciens délogages.
+const pausePcCache = {};
+async function getPausesPC(agent, jour){
+  const k = `${jour}:${agent}`;
+  if(pausePcCache[k]) return pausePcCache[k];
+  let liste = [];
+  try{ const res = await storageGet(`pcp:${jour}:${agent}`); if(res && res.value) liste = JSON.parse(res.value); }catch(x){}
+  pausePcCache[k] = liste;
+  return liste;
+}
+async function savePausesPC(agent, jour, liste){
+  await storageSet(`pcp:${jour}:${agent}`, JSON.stringify(liste));
+  pausePcCache[`${jour}:${agent}`] = liste;
+}
+let pausePcTraitement = false;
+window.addEventListener('message', async e => {
+  try{
+    if(e.source !== window || e.origin !== location.origin || !e.data || !e.data.pausesPC || !Array.isArray(e.data.pausesPC.liste)) return;
+    if(!currentAgent || isIndependant(currentAgent) || pausePcTraitement) return;
+    const jour = todayStr();
+    if(String(e.data.pausesPC.jour) !== jour) return;
+    pausePcTraitement = true;
+    try{
+      const avant = await getPausesPC(currentAgent, jour);
+      const copie = avant.map(x => ({ ...x }));
+      e.data.pausesPC.liste.forEach(x => {
+        if(!x || !/^\d{2}:\d{2}$/.test(String(x.h))) return;
+        const bonus = Math.max(0, Math.floor(Number(x.bonus) || 0));
+        const f = { h: String(x.h), d: Math.floor(Number(x.d) || 0), rep: String(x.rep || '').slice(0, 20), bonus,
+          bonusPerduMin: Math.max(0, Math.floor(Number(x.bonusPerdu) || 0)) };
+        if(Number(x.debut) > 0){
+          f.debut = heureIlYA(Date.now() - Number(x.debut));
+          f.limite = heureIlYA(Date.now() - (Number(x.debut) + (f.d + bonus) * 60000));
+        }
+        if(Number(x.fin) > 0 && Number(x.debut) > 0){
+          f.fin = heureIlYA(Date.now() - Number(x.fin));
+          f.dureeSec = Math.round((Number(x.fin) - Number(x.debut)) / 1000);
+          f.depassSec = Math.round(Math.max(0, Number(x.depass) || 0) / 1000);
+          f.perduSec = Math.round(Math.max(0, Number(x.perdu) || 0) / 1000);
+        }
+        const i = copie.findIndex(y => y.h === f.h);
+        if(i >= 0){ const compte = !!copie[i].compte; copie[i] = { ...copie[i], ...f, compte }; }
+        else copie.push({ ...f, compte: false });
+      });
+      copie.sort((a, b) => a.h.localeCompare(b.h));
+      if(JSON.stringify(copie) !== JSON.stringify(avant)) await savePausesPC(currentAgent, jour, copie);
+    } finally { pausePcTraitement = false; }
+  }catch(x){ console.warn('pauses PC', x); }
+});
+function ajouterSecHms(hms, sec){
+  const [h, m, s] = String(hms).split(':').map(Number);
+  const t = Math.max(0, (h * 3600 + m * 60 + (s || 0) + sec));
+  return String(Math.floor(t / 3600) % 24).padStart(2,'0') + ':' + String(Math.floor(t / 60) % 60).padStart(2,'0') + ':' + String(t % 60).padStart(2,'0');
+}
+async function basculerPausePC(agent, jour, h){
+  const liste = (await getPausesPC(agent, jour)).map(x => ({ ...x }));
+  const p = liste.find(x => x.h === h);
+  if(!p || !(p.depassSec > 0) || p.d >= 45) return;
+  const idc = 'pause-' + h;
+  const log = await getDayLog(agent, jour);
+  log.events = (log.events || []).slice();
+  if(!p.compte){
+    log.events.push({ type: 'auto_out', time: p.limite, absId: idc });
+    log.events.push({ type: 'auto_in', time: p.fin, durationSec: p.depassSec, absId: idc });
+    p.compte = true;
+  } else {
+    log.events = log.events.filter(ev => ev.absId !== idc);
+    p.compte = false;
+  }
+  log.events.sort((x, y) => String(x.time).localeCompare(String(y.time)));
+  await saveDayLog(agent, jour, log);
+  await savePausesPC(agent, jour, liste);
+  renderPausesPcPanel();
+}
+async function renderPausesPcPanel(){
+  const el = document.getElementById('pausesPcPanel');
+  if(!el) return;
+  const champ = document.getElementById('pausePcDate');
+  if(champ && !champ.value) champ.value = todayStr();
+  const jour = (champ && champ.value) || todayStr();
+  el.innerHTML = '<div class="empty" style="padding:14px;">Lecture en cours…</div>';
+  const agents = agentsReels().filter(a => !isIndependant(a));
+  const lignes = [];
+  await Promise.all(agents.map(async ag => {
+    pausePcCache[`${jour}:${ag}`] = undefined;
+    (await getPausesPC(ag, jour)).forEach(x => lignes.push({ agent: ag, ...x }));
+  }));
+  if(!lignes.length){ el.innerHTML = '<div class="empty" style="padding:14px;">Aucune pause enregistrée par les PC ce jour-là.</div>'; return; }
+  lignes.sort((x, y) => x.agent.localeCompare(y.agent) || x.h.localeCompare(y.h));
+  const dep = lignes.filter(x => x.depassSec > 0), totNon = dep.filter(x => !x.compte && x.d < 45).reduce((s, x) => s + x.depassSec, 0);
+  let h = `<div style="font-size:13px; margin-bottom:8px;">${lignes.length} pause(s) · <b>${dep.length}</b> avec dépassement · <b>${fmtDureeSec(totNon)}</b> de dépassement non compté (hors déjeuner)</div>`;
+  h += '<table style="width:100%; border-collapse:collapse; font-size:13px;"><thead><tr style="text-align:left; opacity:.75;"><th>Agent</th><th>Prévue</th><th>Réponse</th><th>Début</th><th>Retour</th><th>Durée</th><th>Dépassement</th><th>Non pris</th><th>Bonus</th><th>Statut</th><th></th></tr></thead><tbody>';
+  lignes.forEach(x => {
+    const rep = x.rep === 'oui' ? '✅ prise' : x.rep === 'non' ? '🚫 refusée' : x.rep === 'non proposée' ? '⏭️ non proposée' : x.rep === 'trop tard' ? '⌛ trop tard' : escapeHtml(x.rep);
+    const enCours = x.debut && !x.fin;
+    const peut = x.depassSec > 0 && x.d < 45;
+    h += `<tr style="border-top:1px solid rgba(255,255,255,0.08);"><td>${escapeHtml(x.agent)}</td><td>${escapeHtml(x.h)} · ${x.d} min</td><td>${rep}</td>`
+      + `<td>${x.debut ? escapeHtml(String(x.debut).slice(0,5)) : '—'}</td><td>${x.fin ? escapeHtml(String(x.fin).slice(0,5)) : (enCours ? '<i>en cours</i>' : '—')}</td>`
+      + `<td>${x.dureeSec != null ? fmtDureeSec(x.dureeSec) : '—'}</td>`
+      + `<td>${x.depassSec > 0 ? '<b style="color:var(--red);">⚠️ ' + fmtDureeSec(x.depassSec) + '</b>' : (x.fin ? '0' : '—')}</td>`
+      + `<td>${x.perduSec > 0 ? fmtDureeSec(x.perduSec) : (x.fin ? '0' : '—')}</td>`
+      + `<td>${x.bonus ? '+' + x.bonus + ' min' : ''}${x.bonusPerduMin ? ' (🎁 ' + x.bonusPerduMin + ' perdues)' : ''}</td>`
+      + `<td>${x.depassSec > 0 ? (x.d >= 45 ? '<span class="tag ok">Géré par le déjeuner</span>' : (x.compte ? '<span class="tag late">Compté</span>' : '<span class="tag ok">Non compté</span>')) : ''}</td>`
+      + `<td>${peut ? `<button type="button" class="action-btn" style="padding:6px 12px; font-size:12.5px;" data-ag="${escapeHtml(x.agent)}" data-h="${escapeHtml(x.h)}" onclick="basculerPausePC(this.dataset.ag, document.getElementById('pausePcDate').value, this.dataset.h)">${x.compte ? 'Ne plus compter' : 'Compter'}</button>` : ''}</td></tr>`;
   });
   el.innerHTML = h + '</tbody></table>';
 }
