@@ -18330,6 +18330,38 @@ async function dayOverDayCommentRaw(agentName, todayRealized, yesterdayRealized,
         `Un premier 0 ce mois — ça peut arriver à tout le monde une fois. Le conseil : rappelle 2-3 prospects tièdes dès demain matin pour relancer la machine.`
       ], `${agentName}|zero|1|${refDateStr || todayStr()}`), color: AMBER2, bg: AMBER2_BG, critical: false };
     }
+    // r415 — EN POINTS (depuis décembre) : le ton dépend des points à faire PAR JOUR pour atteindre le
+    // MINIMUM du mois (points restants ÷ jours ouvrés restants), et non plus du nombre de journées à 0.
+    // Jusqu'à 1,5 pt/jour : doux. De 1,5 à 2,5 : ferme. Au-delà de 2,5 : rouge. Minimum déjà atteint
+    // (ou plus de jour ouvré restant) : on retombe sur l'ancien comportement ci-dessous.
+    if(PH){
+      const objMin = Number(c.objMois) || 0, avMin = Number(c.avanceMois) || 0;
+      const joursRest = workingDaysRemainingFrom(dateForCount);
+      if(objMin > 0 && avMin < objMin && joursRest > 0){
+        const besoin = phrVal(objMin - avMin) / joursRest;
+        const bTxt = String(Math.round(besoin * 10) / 10).replace('.', ',');
+        const uP = Math.round(besoin * 10) / 10 > 1 ? 'points' : 'point';
+        const zJ = `${zeroCount} journées à 0 ce mois`;
+        if(besoin <= 1.5){
+          return { text: seedPick([
+            `${zJ}, mais ton minimum reste atteignable : il te faut environ ${bTxt} ${uP} par jour. Vise un premier point tôt demain.`,
+            `${zJ} : ce n'est pas perdu. Pour atteindre ton minimum, il te faut environ ${bTxt} ${uP} par jour sur les jours restants.`,
+            `${zJ}, mais ça se rattrape : environ ${bTxt} ${uP} par jour suffisent pour tenir ton minimum. Chaque jour compte maintenant.`
+          ], `${agentName}|zero|pts-doux|${refDateStr || todayStr()}`), color: AMBER2, bg: AMBER2_BG, critical: false };
+        }
+        if(besoin <= 2.5){
+          return { text: seedPick([
+            `${zJ}, et il te faut maintenant environ ${bTxt} ${uP} par jour pour atteindre ton minimum. Priorise tes meilleurs prospects dès le début de journée demain.`,
+            `${zJ} : le retard devient sérieux, il te faut environ ${bTxt} ${uP} par jour. Si quelque chose te bloque, parles-en ${escalationWith(agentName)}.`,
+            `${zJ}, environ ${bTxt} ${uP} par jour à faire pour tenir ton minimum. Fixe-toi un premier résultat avant la pause demain.`
+          ], `${agentName}|zero|pts-ferme|${refDateStr || todayStr()}`), color: TERRACOTTA, bg: TERRACOTTA_BG, critical: false };
+        }
+        return { text: seedPick([
+          `${zJ} : ton minimum devient très difficile à atteindre, il faudrait environ ${bTxt} ${uP} par jour. Un point ${escalationWith(agentName)} s'impose dès demain.`,
+          `${zJ}, et il te faut environ ${bTxt} ${uP} par jour sur les jours restants : c'est très au-dessus de ton rythme. Un point ${escalationWith(agentName)} s'impose dès demain, avec un plan d'action concret.`
+        ], `${agentName}|zero|pts-rouge|${refDateStr || todayStr()}`), color: CRITICAL, bg: CRITICAL_BG, critical: true };
+      }
+    }
     // Dosage : plus l'agent est dans le rythme de son objectif du mois, plus le ton reste bienveillant.
     // Le ton dur (« inacceptable », « c'est sérieux ») n'est réservé qu'aux vrais retards.
     const objM = Number(c.objMois) || 0, avM = Number(c.avanceMois) || 0, moisP = Number(c.moisPct) || 0;
