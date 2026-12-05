@@ -472,7 +472,7 @@
   .rm-h1{font-size:21px;margin:0 0 4px;}
   .rm-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0;}
   .rm-tab{background:var(--panel2,#1d2a3d);border:2px solid var(--border);color:var(--muted);padding:9px 16px;border-radius:12px;font-weight:800;cursor:pointer;font-size:14.5px;}
-  .rm-tab.on.prime{background:#3b82f6;border-color:#3b82f6;color:#fff;} .rm-tab.on.ilek{background:#22c55e;border-color:#22c55e;color:#06260f;} .rm-tab.on.ohm{background:#ea580c;border-color:#ea580c;color:#fff;} .rm-tab.on.plus{background:var(--panel2,#1d2a3d);color:var(--text);}
+  .rm-tab.on.prime{background:#3b82f6;border-color:#3b82f6;color:#fff;} .rm-tab.on.ilek{background:#158053;border-color:#158053;color:#CEFF00;} .rm-tab.on.ohm{background:linear-gradient(135deg,#1070B0,#38A870);border-color:#1888A8;color:#fff;} .rm-tab.on.plus{background:var(--panel2,#1d2a3d);color:var(--text);}
   .rm-tab.plus{border-style:dashed;font-weight:600;}
   .rm-panel{display:none;} .rm-panel.on{display:block;}
   .rm-autres{margin-top:16px;} .rm-autres>summary{cursor:pointer;font-weight:800;padding:10px 0;}
@@ -1701,6 +1701,7 @@ async function tryDeviceGateAdmin(){
           <div class="ct-field ct-ilek-only" style="display:none;"><label>Type de contrat</label><select id="ct_type" onchange="ctChangerProduit()"><option value="">— Choisis —</option><option value="electricite">Électricité</option><option value="gaz">Gaz</option><option value="dual">Dual (électricité + gaz)</option></select></div>
           <div class="ct-field ct-ilek-only" id="ctPuissBloc" style="display:none;"><label>Puissance (kVA)</label><select id="ct_puissance"><option value="">— Choisis —</option><option>3</option><option>6</option><option>9</option><option>12</option><option>15</option><option>18</option><option>24</option><option>30</option><option>36</option></select></div>
           <div class="ct-field"><label id="ctLabNum">N° de contrat</label><input type="text" id="ct_numero" inputmode="numeric" placeholder="7363"><div class="ct-hint" id="ctNumHint">Les chiffres seulement, sans le #.</div></div>
+          <div class="ct-field ct-ohm-only" style="display:none;"><label>Référence client <span style="color:#1070B0;font-weight:700;">(commence par CM)</span></label><input type="text" id="ct_refClient" autocomplete="off" placeholder="CM123456"><div class="ct-hint">La référence du client chez Ohm : elle commence par CM (exemple : CM123456).</div></div>
           <div class="ct-field ct-ilek-only" id="ctGazBloc" style="display:none;"><label>Numéro de contrat gaz</label><input type="text" id="ct_numeroGaz" placeholder="Numéro du contrat gaz"><div class="ct-hint">Pour un dual : le numéro du contrat gaz (celui d'au-dessus est l'électricité).</div></div>
           <div class="ct-field ct-ilek-only" id="ctCarBloc" style="display:none;"><label>CAR — consommation annuelle de gaz (kWh par an)</label><input type="text" id="ct_car" inputmode="numeric" autocomplete="off" placeholder="12000"><div class="ct-hint">Sur la facture de gaz, dans les informations de l'abonnement : « Consommation annuelle de référence ». Un nombre en kWh par an, par exemple 12000. Obligatoire pour un gaz ou un dual.</div></div>
           <div class="ct-field ct-prime-only"><label>Référence</label><input type="text" id="ct_reference" autocomplete="off" placeholder="6ace0fadb7dec"><div class="ct-hint">11 à 13 caractères : chiffres et lettres a à f.</div></div>
@@ -2408,7 +2409,7 @@ async function tryDeviceGateAdmin(){
         <div class="rm-tabs">
           <button type="button" class="rm-tab on prime" id="rmTabPrime" onclick="rmTab('prime')">🔵 PRIME</button>
           <button type="button" class="rm-tab" id="rmTabIlek" onclick="rmTab('ilek')">🟢 ILEK</button>
-          <button type="button" class="rm-tab" id="rmTabOhm" onclick="rmTab('ohm')">🟠 OHM</button>
+          <button type="button" class="rm-tab" id="rmTabOhm" onclick="rmTab('ohm')">🔵 OHM</button>
           <button type="button" class="rm-tab" id="rmTabRetours" onclick="rmTab('retours')">📊 Stats retours &amp; rétractations</button>
           <button type="button" class="rm-tab" id="rmTabPoints" onclick="rmTab('points')">🧮 Points</button>
           <button type="button" class="rm-tab plus" id="rmTabPlus" onclick="rmTab('plus')">➕ Ajouter un fournisseur</button>
@@ -28575,15 +28576,15 @@ function caEnergieLignes(r){
   const ligne = (lib, detail, montant, regle) => `<div style="display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-top:1px solid var(--border);font-size:13px;"><span>${lib} <span style="color:var(--muted);">${detail}</span></span><b style="color:${regle ? 'var(--gold)' : 'var(--amber)'};">${regle ? f(montant) + ' DH' : 'prix non saisi'}</b></div>`;
   const nb = n => (Math.round(n * 10) / 10).toLocaleString('fr-FR');
   return ligne('🟢 ilek', nb(r.netsIlek) + ' énergie(s)', r.caIlek, r.caPatron > 0 || !r.netsIlek)
-    + ligne("🟠 Premi'Ohm", nb(r.ohmPremi) + ' énergie(s)', ohmChiffre(r.ohmPremi, 0), p.premiohm > 0 || !r.ohmPremi)
-    + ligne('🟠 Week-End 40 %', nb(r.ohmWeekend) + ' contrat(s)', ohmChiffre(0, r.ohmWeekend), p.weekend > 0 || !r.ohmWeekend);
+    + ligne("🔵 Premi'Ohm", nb(r.ohmPremi) + ' énergie(s)', ohmChiffre(r.ohmPremi, 0), p.premiohm > 0 || !r.ohmPremi)
+    + ligne('🔵 Week-End 40 %', nb(r.ohmWeekend) + ' contrat(s)', ohmChiffre(0, r.ohmWeekend), p.weekend > 0 || !r.ohmWeekend);
 }
 function ohmMois(v){ ohmMoisVu = v; ohmRendre(); }
 async function ohmRendre(){
   const host = document.getElementById('ohmHote'); if(!host) return;
   const mois = ohmMoisVu || todayStr().slice(0, 7), p = ohmPrix();
   const champ = (cle, lib, val, ph) => `<div><label>${lib}</label><input type="number" min="0" step="10" value="${val || ''}" placeholder="${ph}" onchange="ohmRegler('${cle}', this.value)"></div>`;
-  const tete = `<div class="settings-box" style="border-color:rgba(234,88,12,.5);"><label>🟠 Ohm — ce que TU touches</label>
+  const tete = `<div class="settings-box" style="border-color:rgba(24,136,168,.5);"><label>🔵 Ohm — ce que TU touches</label>
       <div class="section-sub">Réglage privé, propre à Ohm. Il sert à ton chiffre d'affaires ; il ne change pas la paie des agents.</div>
       <div class="settings-grid">${champ('premiohm', "Par énergie Premi'Ohm 3 ans (DH)", p.premiohm, 'à saisir')}${champ('weekend', 'Par contrat Week-End 40 % (DH)', p.weekend, 'à saisir')}${champ('chute', 'Chute estimée des retours (%)', p.chute, '0')}
       <div><label>Mois affiché</label><input type="month" value="${mois}" onchange="ohmMois(this.value)"></div></div>
@@ -40860,12 +40861,12 @@ async function renderAssistanceHistory(){
   .ct-item{ border:1px solid var(--border); border-radius:12px; padding:14px 16px; margin-top:12px; background:rgba(255,255,255,.015); }
   .ct-item-head{ display:flex; flex-wrap:wrap; gap:8px 14px; align-items:center; justify-content:space-between; }
   .prod-pill{ display:inline-block; font-size:12px; font-weight:800; letter-spacing:.05em; padding:2px 9px; border-radius:6px; color:#fff; vertical-align:middle; margin-right:6px; }
-  .prod-pill.prime{ background:#2f6fe4; } .prod-pill.ilek{ background:#16a34a; font-size:14px; padding:3px 12px; } .prod-pill.ohm{ background:#c2410c; font-size:14px; padding:3px 12px; }
-  .bo-q.p-ilek{ box-shadow:inset -7px 0 0 #16a34a; } .bo-q.p-prime{ box-shadow:inset -7px 0 0 #2f6fe4; } .bo-q.p-ohm{ box-shadow:inset -7px 0 0 #c2410c; }
+  .prod-pill.prime{ background:#2f6fe4; } .prod-pill.ilek{ background:#158053; color:#CEFF00; font-size:14px; padding:3px 12px; } .prod-pill.ohm{ background:linear-gradient(135deg,#1070B0,#38A870); font-size:14px; padding:3px 12px; }
+  .bo-q.p-ilek{ box-shadow:inset -7px 0 0 #158053; } .bo-q.p-prime{ box-shadow:inset -7px 0 0 #2f6fe4; } .bo-q.p-ohm{ box-shadow:inset -7px 0 0 #1888A8; }
   .bo-prodband{ margin:8px 0 2px; padding:8px 14px; border-radius:10px; font-weight:800; font-size:15px; color:#fff; }
-  .bo-prodband.ilek{ background:#16a34a; } .bo-prodband.prime{ background:#2f6fe4; } .bo-prodband.ohm{ background:#c2410c; }
+  .bo-prodband.ilek{ background:#158053; color:#CEFF00; } .bo-prodband.prime{ background:#2f6fe4; } .bo-prodband.ohm{ background:linear-gradient(135deg,#1070B0,#38A870); }
   .ct-prodbox{ margin:14px 0 6px; padding:10px 14px; border-radius:12px; border:2px solid var(--border); }
-  .ct-prodbox.ilek{ border-color:#16a34a; background:rgba(22,163,74,.08); } .ct-prodbox.prime{ border-color:#2f6fe4; background:rgba(47,111,228,.07); } .ct-prodbox.ohm{ border-color:#c2410c; background:rgba(194,65,12,.08); }
+  .ct-prodbox.ilek{ border-color:#158053; background:rgba(21,128,83,.08); } .ct-prodbox.prime{ border-color:#2f6fe4; background:rgba(47,111,228,.07); } .ct-prodbox.ohm{ border-color:#1888A8; background:rgba(24,136,168,.08); }
   .ct-badge{ font-size:12px; font-weight:700; padding:3px 10px; border-radius:999px; border:1px solid currentColor; white-space:nowrap; }
   .ct-fields{ display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:6px 18px; margin-top:10px; font-size:13px; }
   .ct-fields span{ color:var(--muted); font-size:11.5px; display:block; }
@@ -41214,6 +41215,7 @@ async function renderAssistanceHistory(){
     if(c.produit === 'Ilek') return [
       'Fait le ' + frOuBrut(c.date),
       (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type) + (c.type === 'dual' ? ' (élec #' + c.numero + ' · gaz #' + c.numeroGaz + ')' : ' (#' + c.numero + ')'),
+      c.refClient ? 'Réf. client ' + c.refClient : null,
       nomChamps(c),
       'Âge confirmé : 18 à 75 ans',
       c.adresse,
@@ -41440,6 +41442,12 @@ async function renderAssistanceHistory(){
     res.c.fournisseur = 'Ohm'; res.c.offre = offre; res.c.offreLib = offre ? OFFRES_OHM[offre] : '';
     if(offre === 'weekend') res.c.option = 'Heures pleines / heures creuses';
     if(!offre){ res.erreurs.unshift('Choisis l\'offre Ohm (Premi\'Ohm ou Week-End).'); res.bad.offre = true; }
+    var nCT = String(brut.numero||'').trim().toUpperCase().replace(/\s+/g,'');
+    if(nCT && !/^CT/.test(nCT)){ res.erreurs.push('Le numéro de contrat Ohm doit commencer par CT (exemple : CT123456).'); res.bad.numero = true; }
+    var rCM = String(brut.refClient||'').trim().toUpperCase().replace(/\s+/g,'');
+    if(!rCM){ res.erreurs.push('La référence client Ohm est obligatoire : elle commence par CM (exemple : CM123456).'); res.bad.refClient = true; }
+    else if(!/^CM[A-Z0-9\-_\/]{2,28}$/.test(rCM)){ res.erreurs.push('La référence client Ohm doit commencer par CM, suivie de lettres ou chiffres (exemple : CM123456).'); res.bad.refClient = true; }
+    res.c.refClient = rCM;
     return res;
   }
   function controler(brut, vendeur){
@@ -41551,6 +41559,11 @@ async function renderAssistanceHistory(){
   }
   function ctMajProduits(){
     var sel = document.getElementById('ct_produitSel'), bloc = document.getElementById('ctProduitBloc'); if(!sel || !bloc) return;
+    var av = document.getElementById('ctReglAvert');
+    if(reglPerime){
+      if(!av){ av = document.createElement('div'); av.id = 'ctReglAvert'; av.className = 'ct-note'; av.style.cssText = 'margin:8px 0;'; var cc = document.getElementById('ctContent'); if(cc) cc.insertBefore(av, cc.firstChild); }
+      if(av) av.textContent = '⚠️ Liste des produits non à jour : si l\'énergie manque, la page tente de se réparer toute seule, sinon recharge-la (Ctrl + F5).';
+    } else if(av){ av.remove(); }
     var ok = ctAgent ? produitsAgent(ctAgent) : ['prime'], prev = sel.value;
     sel.innerHTML = ok.map(function(k){ return '<option value="' + k + '">' + esc(PRODUITS[k].choix) + '</option>'; }).join('');
     sel.value = ok.indexOf(prev) >= 0 ? prev : ok[0];
@@ -41574,9 +41587,10 @@ async function renderAssistanceHistory(){
     var cb = document.getElementById('ctCarBloc');
     if(cb) cb.style.display = (en && t && (t.value === 'gaz' || t.value === 'dual')) ? '' : 'none';
     var lnum = document.getElementById('ctLabNum');
-    if(lnum) lnum.textContent = !en ? 'N° de contrat' : (estDual ? 'Numéro de contrat électricité' : (t && t.value === 'gaz' ? 'Numéro de contrat gaz' : 'N° de contrat'));
+    if(lnum) lnum.innerHTML = !en ? 'N° de contrat' : (p === 'ohm' ? 'N° de contrat <span style="color:#1070B0;font-weight:700;">(commence par CT)</span>' : (estDual ? 'Numéro de contrat électricité' : (t && t.value === 'gaz' ? 'Numéro de contrat gaz' : 'N° de contrat')));
     var ln = document.getElementById('ctLabNom'); if(ln) ln.textContent = en ? 'Nom du client' : 'Nom et prénom du client';
-    var nh = document.getElementById('ctNumHint'); if(nh) nh.textContent = en ? 'Le numéro de contrat ' + (p === 'ohm' ? 'Ohm' : 'Ilek') + ' (lettres, chiffres, tirets).' : 'Les chiffres seulement, sans le #.';
+    var nh = document.getElementById('ctNumHint'); if(nh) nh.textContent = p === 'ohm' ? 'Le numéro de contrat Ohm : il commence par CT (exemple : CT123456).' : (en ? 'Le numéro de contrat Ilek (lettres, chiffres, tirets).' : 'Les chiffres seulement, sans le #.');
+    var nph = document.getElementById('ct_numero'); if(nph) nph.setAttribute('placeholder', p === 'ohm' ? 'CT123456' : (en ? 'Numéro de contrat' : '7363'));
     var nm = document.getElementById('ct_numero'); if(nm) nm.setAttribute('inputmode', en ? 'text' : 'numeric');
   };
 
@@ -41602,18 +41616,18 @@ async function renderAssistanceHistory(){
   function ctLireFormulaire(){
     function v(id){ var e = document.getElementById(id); return e ? e.value : ''; }
     return { produitCle:ctProduitCourant(), offre:v('ct_offre'), prenom:v('ct_prenom'), type:v('ct_type'), puissance:v('ct_puissance'), car:v('ct_car'),
-             date:v('ct_date'), produit:'Contrat Prime', numero:v('ct_numero'), numeroGaz:v('ct_numeroGaz'), reference:v('ct_reference'),
+             date:v('ct_date'), produit:'Contrat Prime', numero:v('ct_numero'), numeroGaz:v('ct_numeroGaz'), reference:v('ct_reference'), refClient:v('ct_refClient'),
              civilite:v('ct_civilite'), nom:v('ct_nom'), naissance:v('ct_naissance'), ageConfirme:!!(document.getElementById('ct_ageConfirme') && document.getElementById('ct_ageConfirme').checked), adresse:v('ct_adresse'),
              email:v('ct_email'), telephone:v('ct_telephone'), telephone2:v('ct_telephone2') };
   }
   function ctMarquerErreurs(bad){
-    ['date','offre','produit','numero','numeroGaz','reference','civilite','nom','prenom','type','puissance','car','naissance','ageConfirme','adresse','email','telephone','telephone2'].forEach(function(k){
+    ['date','offre','produit','numero','numeroGaz','refClient','reference','civilite','nom','prenom','type','puissance','car','naissance','ageConfirme','adresse','email','telephone','telephone2'].forEach(function(k){
       var e = document.getElementById('ct_'+k); if(e) e.classList.toggle('ct-bad', !!bad[k]);
     });
   }
 
   function ctViderFormulaire(){
-    ['ct_offre','ct_numero','ct_numeroGaz','ct_reference','ct_nom','ct_prenom','ct_type','ct_puissance','ct_car','ct_naissance','ct_adresse','ct_email','ct_telephone','ct_telephone2'].forEach(function(i){
+    ['ct_offre','ct_numero','ct_numeroGaz','ct_refClient','ct_reference','ct_nom','ct_prenom','ct_type','ct_puissance','ct_car','ct_naissance','ct_adresse','ct_email','ct_telephone','ct_telephone2'].forEach(function(i){
       var e = document.getElementById(i); if(e) e.value = '';
     });
     var ac = document.getElementById('ct_ageConfirme'); if(ac) ac.checked = false;
@@ -41754,17 +41768,43 @@ async function renderAssistanceHistory(){
   //    (ex. le format des références change d'un coup), le patron l'active ; les contrats partent quand même,
   //    avec un drapeau rouge chez le backoffice qui vérifie et corrige avec l'agent.
   var REGL_KEY = 'contratReglages', regl = { souple:false, envoi:'manuel', par:'', le:'', produits:{} }, reglUnsub = null;
+  // 05/12 — Une réponse « ce document n'existe pas » venant seulement de la copie locale de Chrome n'est PAS la vérité :
+  // elle ne remplace plus la liste des produits. On attend la réponse du serveur ; sans réponse en 8 s, lecture forcée,
+  // puis réparation automatique de la mémoire locale (sans envoi en attente, une fois par heure) — voir authReparerMemoireLocale.
+  var reglServeurVu = false, reglPerime = false, reglVeille = null;
+  function reglAppliquer(v){
+    regl = { souple: !!v.souple, envoi: v.envoi === 'auto' ? 'auto' : 'manuel', par: v.par || '', le: v.le || '', produits: (v.produits && typeof v.produits === 'object') ? v.produits : {} };
+    // 💸 r357 — Ce document est déjà écouté EN DIRECT ici. On publie la valeur fraîche pour que les
+    // autres modules (Rendez-vous) s'en servent au lieu de relire Firebase toutes les 30 secondes :
+    // c'était environ 9 600 lectures par jour jetées pour une information qu'on avait déjà.
+    try{ window.__contratReglagesLive = { t: Date.now(), v: v }; }catch(e){}
+    try{ boRendre(); }catch(e){} try{ adRendre(); }catch(e){} try{ ctMajProduits(); }catch(e){}
+  }
+  function reglVeiller(){
+    if(reglVeille) return;
+    reglVeille = setTimeout(async function(){
+      if(reglServeurVu) return;
+      try{
+        var s = await db.collection('vortexnova').doc(REGL_KEY).get({ source: 'server' });
+        var v = {}; try{ v = s.exists ? JSON.parse(s.data().value) : {}; }catch(e){}
+        reglServeurVu = true; reglPerime = false; reglAppliquer(v);
+      }catch(e){
+        console.warn('réglage contrôle : pas de réponse du serveur', e);
+        reglPerime = true; try{ ctMajProduits(); }catch(_){}
+        try{ if(typeof authReparerMemoireLocale === 'function') authReparerMemoireLocale(); }catch(_){}
+      }
+    }, 8000);
+  }
   function reglStart(){
     if(reglUnsub || !firebaseReady) return;
     try{
-      reglUnsub = db.collection('vortexnova').doc(REGL_KEY).onSnapshot(function(s){
+      reglVeiller();
+      reglUnsub = db.collection('vortexnova').doc(REGL_KEY).onSnapshot({ includeMetadataChanges: true }, function(s){
+        var cache = !!(s.metadata && s.metadata.fromCache);
+        if(!cache){ reglServeurVu = true; reglPerime = false; }
+        if(cache && !s.exists) return;                 // « n'existe pas » d'après la copie locale seulement : on attend le serveur
         var v = {}; try{ v = s.exists ? JSON.parse(s.data().value) : {}; }catch(e){}
-        regl = { souple: !!v.souple, envoi: v.envoi === 'auto' ? 'auto' : 'manuel', par: v.par || '', le: v.le || '', produits: (v.produits && typeof v.produits === 'object') ? v.produits : {} };
-        // 💸 r357 — Ce document est déjà écouté EN DIRECT ici. On publie la valeur fraîche pour que les
-        // autres modules (Rendez-vous) s'en servent au lieu de relire Firebase toutes les 30 secondes :
-        // c'était environ 9 600 lectures par jour jetées pour une information qu'on avait déjà.
-        try{ window.__contratReglagesLive = { t: Date.now(), v: v }; }catch(e){}
-        try{ boRendre(); }catch(e){} try{ adRendre(); }catch(e){} try{ ctMajProduits(); }catch(e){}
+        reglAppliquer(v);
       }, function(e){ console.warn('réglage contrôle :', e); });
     }catch(e){ console.warn(e); }
   }
@@ -42173,8 +42213,8 @@ async function renderAssistanceHistory(){
          '<span style="font-size:12px;color:var(--muted);font-weight:700;">PRODUIT :</span>' +
          '<button type="button" class="ct-btn' + (boProd === 'tous' ? ' ok' : '') + '" onclick="boProduit(\'tous\')">Tous (' + attAll.length + ')</button>' +
          '<button type="button" class="ct-btn" style="' + (boProd === 'prime' ? 'background:#2f6fe4;color:#fff;border-color:#2f6fe4;' : 'color:#5b9bff;') + '" onclick="boProduit(\'prime\')">PRIME (' + nbPrime + ')</button>' +
-         '<button type="button" class="ct-btn" style="' + (boProd === 'ilek' ? 'background:#16a34a;color:#fff;border-color:#16a34a;' : 'color:#22c55e;') + '" onclick="boProduit(\'ilek\')">ILEK (' + nbIlek + ')</button>' +
-         '<button type="button" class="ct-btn" style="' + (boProd === 'ohm' ? 'background:#c2410c;color:#fff;border-color:#c2410c;' : 'color:#fb923c;') + '" onclick="boProduit(\'ohm\')">OHM (' + nbOhm + ')</button></div>';
+         '<button type="button" class="ct-btn" style="' + (boProd === 'ilek' ? 'background:#158053;color:#CEFF00;border-color:#158053;' : 'color:#158053;') + '" onclick="boProduit(\'ilek\')">ILEK (' + nbIlek + ')</button>' +
+         '<button type="button" class="ct-btn" style="' + (boProd === 'ohm' ? 'background:linear-gradient(135deg,#1070B0,#38A870);color:#fff;border-color:#1888A8;' : 'color:#1888A8;') + '" onclick="boProduit(\'ohm\')">OHM (' + nbOhm + ')</button></div>';
     h += '<div class="bo-tabs"><button type="button" class="bo-tab' + (boVue === 'file' ? ' on' : '') + '" title="Les contrats à vérifier" onclick="boVueChoisir(\'file\')">📥 À vérifier (' + att.length + ')</button>' +
          '<button type="button" class="bo-tab' + (boVue === 'faits' ? ' on' : '') + '" title="Les contrats déjà traités : copier le message pour Telegram, marquer envoyé, remettre à vérifier" onclick="boVueChoisir(\'faits\')">🗂️ Traités (' + tousFaits.length + ')</button></div>';
 
@@ -42193,7 +42233,7 @@ async function renderAssistanceHistory(){
         h += '</div>';
         var k = esc(cur._key), b = boBrouillons[cur._key] || {}, f = boDrapeaux(cur);
         h += '<div class="bo-detail">' +
-          '<div class="bo-prodband ' + fournisseurDe(cur) + '">' + (fournisseurDe(cur) === 'ohm' ? '🟠 OHM ' + esc(cur.champs.offreLib || '') + ' — ' + esc(TYPES_ILEK[cur.champs.type] || '') : produitDe(cur) === 'ilek' ? '🟢 ILEK — ' + esc(TYPES_ILEK[cur.champs.type] || '') : '🔵 PRIME') + '</div>' +
+          '<div class="bo-prodband ' + fournisseurDe(cur) + '">' + (fournisseurDe(cur) === 'ohm' ? '🔵 OHM ' + esc(cur.champs.offreLib || '') + ' — ' + esc(TYPES_ILEK[cur.champs.type] || '') : produitDe(cur) === 'ilek' ? '🟢 ILEK — ' + esc(TYPES_ILEK[cur.champs.type] || '') : '🔵 PRIME') + '</div>' +
           '<div class="bo-big">#' + esc(cur.champs.numero) + ' · ' + esc(nomChamps(cur.champs)) + '</div>' +
           '<div class="bo-sub">Envoyé par <b>' + esc(cur.agent) + '</b> à ' + esc(heure(cur.creeLe)) + ' · en attente depuis ' + esc(attenteTexte(cur.creeLe)) + '</div>';
         if(f.length) h += f.map(function(d){ return '<span class="ct-flag' + (d.w ? ' warn' : '') + '" style="display:block;margin-top:8px;">' + d.t + '</span>'; }).join('');
@@ -42464,7 +42504,7 @@ async function renderAssistanceHistory(){
       '<b style="font-size:13px;">' + esc(adLib) + (adCtlDecal ? '' : ' (aujourd\'hui)') + '</b>' +
       '<button type="button" class="ct-btn ok" ' + (adCtlDecal ? '' : 'disabled ') + 'onclick="adCtlJour(-1)">Jour suivant ▶</button>' +
       (adCtlDecal ? '<button type="button" class="ct-btn ok" onclick="adCtlJour(0)">Aujourd\'hui</button>' : '') + '</div>';
-    h += adNav + ctlBloc('prime', '🔵 Prime', false) + ctlBloc('ilek', '🟢 Ilek', true) + ctlBloc('ohm', '🟠 Ohm', true) +
+    h += adNav + ctlBloc('prime', '🔵 Prime', false) + ctlBloc('ilek', '🟢 Ilek', true) + ctlBloc('ohm', '🔵 Ohm', true) +
       (tests ? '<div style="font-size:12px;color:var(--muted);">🧪 ' + tests + ' contrat(s) de test non comptés</div>' : '');
     h += '</div>';
     // nettoyage des données de test (aperçu d'abord, suppression seulement après confirmation)
@@ -42743,7 +42783,7 @@ async function renderAssistanceHistory(){
     var cochés = (regl.produits && regl.produits.ilek && regl.produits.ilek.agents) || [];
     var noms = agentsReels().slice().sort(function(a,b){ return a.localeCompare(b, 'fr'); });
     var jourIlek = adTous.filter(function(x){ return produitDe(x) === 'ilek' && x.creeLe && new Date(x.creeLe).toDateString() === new Date().toDateString() && !adEstTest(x); });
-    var h = '<div class="ct-item" style="margin-top:10px;border-color:#16a34a;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> Produits : qui peut vendre quoi</b></div>' +
+    var h = '<div class="ct-item" style="margin-top:10px;border-color:#158053;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> Produits : qui peut vendre quoi</b></div>' +
       '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;">PRIME : tous les agents. ILEK (énergie) : seulement les agents cochés ci-dessous. Un agent coché voit alors un choix « Prime / Ilek » dans son formulaire. Rien n\'est coché au départ.</div>' +
       '<div style="margin-top:8px;display:flex;flex-wrap:wrap;gap:6px 18px;">' +
       noms.map(function(n){ var on = cochés.indexOf(n) >= 0; return '<label style="display:flex;gap:6px;align-items:center;font-weight:500;margin:0;"><input type="checkbox" style="width:auto;"' + (on ? ' checked' : '') + ' onchange="adProduitAgent(\'ilek\', this.getAttribute(\'data-n\'), this.checked)" data-n="' + esc(n) + '"> ' + esc(n) + '</label>'; }).join('') + '</div>' +
@@ -43544,7 +43584,7 @@ async function renderAssistanceHistory(){
     }
     var ventes = d ? 'ilek + Ohm : ' + d.contrats + ' contrat' + (d.contrats > 1 ? 's' : '') + ' · ' + d.energies + ' énergie' + (d.energies > 1 ? 's' : '') + ' · ' + d.retoursEnergies + ' retour' + (d.retoursEnergies > 1 ? 's' : '') : '';
     var taux = (adIlek.taux && adIlek.taux[n] && adIlek.taux[n].mois && adIlek.taux[n].mois.length) ? adIlek.taux[n].mois.map(function(z){ return esc(z.nom) + ' <b>' + (z.p != null ? z.p + ' %' : '—') + '</b>'; }).join(' · ') : '—';
-    return '<div class="rm-card" style="border-top-color:#16a34a;">' +
+    return '<div class="rm-card" style="border-top-color:#158053;">' +
       '<div class="rm-nom"><span>' + esc(n) + '</span><span class="rm-chip">' + (princ ? '⚡ Profil Énergie' : '📋 Profil assistance') + '</span></div>' +
       '<div class="rm-amt"><div class="rm-big"><span data-pts-mois="' + esc(n) + '">…</span> <small>points ce mois (toutes ses ventes)</small></div>' +
       '<div class="rm-mut" style="margin-top:4px;">' + ventes + '</div>' +
@@ -43575,7 +43615,7 @@ async function renderAssistanceHistory(){
     var autor = Array.isArray(p.agents) ? p.agents : [];
     if(!adIlek.data && !adIlek.charge) setTimeout(adIlekCharger, 0);
     var aN = Number(String(adIlek.mois).slice(0, 4)), mN = Number(String(adIlek.mois).slice(5, 7)), enP = ptsMois(aN, mN);
-    var h = '<div class="ct-item" style="margin-top:10px;border-color:#16a34a;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> Commissions, retours et objectifs</b></div>' +
+    var h = '<div class="ct-item" style="margin-top:10px;border-color:#158053;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> Commissions, retours et objectifs</b></div>' +
       (enP ? '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;"><b>Depuis le 1er décembre, tout se compte en points.</b> L\'agent touche son fixe ; s\'il atteint son objectif en points : la prime d\'objectif, puis le prix du point au-delà. Salaire et assiduité du profil Énergie se règlent ici. Les valeurs des points et les superviseurs : onglet « 🧮 Points ».</div>'
         : '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;">Un contrat Dual = 2 énergies. Un retour retire des énergies, divisées par le diviseur choisi. <b>Deux façons de payer, agent par agent :</b> (1) <b>objectif + fixe</b> : si tu mets un objectif, l\'agent touche le fixe dès qu\'il l\'atteint, puis la commission pour chaque énergie au-delà (rien avant) ; (2) <b>sans objectif</b> : la commission dès la 1re énergie, sans fixe. Le montant s\'ajoute au salaire sur une ligne séparée de Prime.</div>') +
       '<div style="display:flex;flex-wrap:wrap;gap:14px 24px;margin-top:10px;align-items:end;">' +
@@ -43613,7 +43653,7 @@ async function renderAssistanceHistory(){
         var situation = princ ? situationP : ('💵 <b>' + apres + ' DH par énergie</b>, dès la 1re <span style="color:var(--muted);">(produit principal : assistance — ici seul le tarif par énergie compte)</span>');
         var warn = princ ? '' : adIlekAvert(n, obS, fxS, avantS, nbPal, sal);
         var atteint = d && ob > 0 ? (d.atteint ? '<span style="color:var(--green);">✔ objectif atteint</span>' : '<span style="color:var(--muted);">' + ilekNb(d.nets) + ' / ' + ob + '</span>') : '';
-        h += '<div class="rm-card" style="border-top-color:#16a34a;">' +
+        h += '<div class="rm-card" style="border-top-color:#158053;">' +
           '<div class="rm-nom"><span>' + esc(n) + '</span><span class="rm-chip">' + (ob > 0 ? '🎯 Avec objectif' : '💵 ' + apres + ' DH / énergie') + '</span></div>' +
           '<div class="rm-amt"><div class="rm-big">' + (d ? d.montant.toLocaleString('fr-FR') : (adIlek.charge ? '…' : '0')) + ' DH <small>net Énergie ce mois</small></div>' +
           '<div class="rm-mut" style="margin-top:4px;">' + (d ? d.contrats + ' contrat' + (d.contrats > 1 ? 's' : '') + ' · ' + d.energies + ' énergie' + (d.energies > 1 ? 's' : '') + ' · ' + d.retoursEnergies + ' retour' + (d.retoursEnergies > 1 ? 's' : '') + ' (−' + ilekNb(d.retires) + ') · <b>' + ilekNb(d.nets) + ' payées</b> ' + atteint : '') + '</div>' +
@@ -43673,17 +43713,17 @@ async function renderAssistanceHistory(){
     (function(){
       var hors = enP ? [] : (config.agents || []).filter(function(a){ return isSupervisor(a) && autor.indexOf(a) < 0; });
       if(hors.length) h += '<div class="rm-grid" style="margin-top:10px;">' + hors.map(function(a){
-        return '<div class="rm-card" style="border-top-color:#16a34a;"><div class="rm-nom"><span>' + esc(a) + '</span><span class="rm-chip">👥 Supervision énergie</span></div><details><summary>⚙️ Montants de ' + esc(a) + ' (supervision)</summary>' + adIlekSupervisionHtml(a) + '</details></div>';
+        return '<div class="rm-card" style="border-top-color:#158053;"><div class="rm-nom"><span>' + esc(a) + '</span><span class="rm-chip">👥 Supervision énergie</span></div><details><summary>⚙️ Montants de ' + esc(a) + ' (supervision)</summary>' + adIlekSupervisionHtml(a) + '</details></div>';
       }).join('') + '</div>';
     })();
     // r373 — Supervision : ajuster une journée, pour l'ÉNERGIE seulement (celle de Prime est dans la page Prime).
-    h += '<div class="ct-item" style="margin-top:10px;border-color:#16a34a;"><div class="ct-item-head"><b>📊 Supervision Énergie — ajuster une journée</b></div>' +
+    h += '<div class="ct-item" style="margin-top:10px;border-color:#158053;"><div class="ct-item-head"><b>📊 Supervision Énergie — ajuster une journée</b></div>' +
       '<div style="font-size:12.5px;color:var(--muted);margin:6px 0;">Même principe que pour Prime, mais ça ne touche QUE la prime de supervision énergie : retirer ou donner la prime d\'un superviseur pour une journée, et choisir qui récupère sa part.</div>' +
       '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;"><input type="date" id="supOverrideDateEnergie" value="' + esc(window._supDateEnergie || '') + '" onchange="renderSupervisorDayOverridePanel(\'energie\')">' +
       '<button type="button" class="ct-btn nc" onclick="supOverrideToday(\'energie\')">📅 Aujourd\'hui</button></div>' +
       '<div id="supervisorDayOverridePanelEnergie" style="margin-top:12px;"></div></div>';
     setTimeout(function(){ try{ renderSupervisorDayOverridePanel('energie'); }catch(e){} }, 0);
-    h += '<div class="ct-item" style="margin-top:10px;border-color:#16a34a;"><div id="cooptSuiviIlek"></div></div>';
+    h += '<div class="ct-item" style="margin-top:10px;border-color:#158053;"><div id="cooptSuiviIlek"></div></div>';
     setTimeout(function(){ try{ renderCooptations(); }catch(e){} }, 0);
     h += adCarHtml();
     h += adDoublonsHtml();
@@ -43892,7 +43932,7 @@ async function renderAssistanceHistory(){
     if(ilekMem && ilekMem.tous){
       manque = ilekMem.tous.filter(function(v){ var c = v.champs || {}; return v.statut === 'conforme' && !v.remplacePar && (c.type === 'gaz' || c.type === 'dual') && !c.car; }).length;
     }
-    return '<div class="ct-item" style="margin-top:10px;border-color:#16a34a;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> 🔥 CAR du gaz — importer depuis ton Sheet</b></div>' +
+    return '<div class="ct-item" style="margin-top:10px;border-color:#158053;"><div class="ct-item-head"><b><span class="prod-pill ilek">ILEK</span> 🔥 CAR du gaz — importer depuis ton Sheet</b></div>' +
       '<div style="font-size:12.5px;color:var(--muted);margin:4px 0 6px;">Le CAR est la consommation annuelle de gaz du client, en kWh par an (exemple : 12000). Pour les contrats déjà envoyés, colle ici des lignes de ton Sheet : sur chaque ligne, le <b>numéro de contrat</b> (électricité ou gaz) puis le <b>CAR</b>. Le CRM retrouve le contrat par son numéro et y ajoute le CAR. Tu vois un récapitulatif avant d\'enregistrer : rien ne change sans ton accord.</div>' +
       (manque !== null ? '<div style="font-size:13px;margin:4px 0 6px;">' + (manque ? '⚠️ <b>' + manque + '</b> contrat(s) gaz ou dual validé(s) n\'ont pas encore de CAR dans le CRM.' : '✅ Tous les contrats gaz et dual validés ont un CAR.') + '</div>' : '') +
       '<textarea id="ilekCarTxt" rows="4" placeholder="IL-5521&#9;12000&#10;IL-9001&#9;8500" style="width:100%;box-sizing:border-box;"></textarea>' +
@@ -45363,7 +45403,7 @@ async function forcerAffichage(id){
     }
     return '<div class="' + cls + '">' +
       '<div class="rdv-h"><b>' + ma + '</b><span>Maroc · ' + fr + ' France</span><span style="display:block;margin-top:3px;font-weight:700;color:var(--text);">' + dateLib + '</span></div>' +
-      '<div><div class="rdv-nom">' + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🟠 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
+      '<div><div class="rdv-nom">' + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🔵 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
         (r.tel ? '<div class="rdv-tel"><a href="tel:' + E(String(r.tel).replace(/[^0-9+]/g, '')) + '">📞 ' + E(r.tel) + '</a></div>' : '') +
         '<div class="rdv-meta">' + ((S.tous || (S.agent && r.agent !== S.agent)) ? '👤 Pour ' + E(r.agent) + (r.creePar && r.creePar !== r.agent ? ' (pris par ' + E(r.creePar) + ')' : '') + ' · ' : (r.creePar && r.creePar !== r.agent ? 'Pris par ' + E(r.creePar) + ' · ' : '')) + (r.duree || 15) + ' min' + (r.note ? ' · 📝 ' + E(r.note) : '') + (priseLe ? ' · ' + priseLe : '') + '</div>' + (histo ? '<div class="rdv-meta" style="margin-top:3px;">' + histo + '</div>' : '') + '</div>' +
       '<div class="rdv-acts">' + acts + '</div></div>';
