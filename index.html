@@ -1372,6 +1372,7 @@ async function tryDeviceGateAdmin(){
     <button class="tab-btn" id="tabArenaBtn" onclick="showView('arena')">🏆 Mes Objectifs</button>
     <button class="tab-btn" id="tabCashBtn" onclick="showView('cash')">💰 Mon argent (Simulation)</button>
     <button class="tab-btn" id="tabContratsBtn" onclick="showView('contrats')">📝 Envoyer un contrat</button>
+    <button class="tab-btn" id="tabClientsBtn" onclick="showView('clients')">👤 Mes clients</button>
     <button class="tab-btn" id="tabRdvBtn" onclick="showView('rdv')">📅 Rendez-vous<span id="rdvBadge"></span></button>
     <button class="tab-btn supervision" id="tabSupervisionBtn" onclick="showView('supervision')">📊 Supervision 🔒</button>
     <button class="tab-btn backoffice" id="tabBackofficeBtn" onclick="showView('backoffice')">📥 Backoffice 🔒</button>
@@ -1680,6 +1681,14 @@ async function tryDeviceGateAdmin(){
   </div>
 
   <!-- CONTRATS VIEW — chaque agent envoie ses contrats au backoffice -->
+  <div class="view" id="view-clients">
+    <div class="card">
+      <label>Qui es-tu ?</label>
+      <select id="cliAgentSelect" onchange="cliChoisirAgent()"><option value="">— Sélectionne ton nom —</option></select>
+      <div id="cliAgentHost" style="margin-top:14px;"></div>
+    </div>
+  </div>
+
   <div class="view" id="view-contrats">
     <div class="card">
       <label>Qui es-tu ?</label>
@@ -1835,6 +1844,7 @@ async function tryDeviceGateAdmin(){
         <button class="admin-tab-btn" id="subtabRemu" onclick="showAdminSub('remu')"><i>💵</i>Rémunération</button>
         <button class="admin-tab-btn" id="subtabImports" onclick="showAdminSub('imports')"><i>📥</i>Imports &amp; contrôles</button>
         <button class="admin-tab-btn" id="subtabContrats" onclick="showAdminSub('contrats')"><i>📨</i>Contrats</button>
+        <button class="admin-tab-btn" id="subtabClients" onclick="showAdminSub('clients')"><i>👤</i>Clients</button>
         <button class="admin-tab-btn" id="subtabStat" onclick="showAdminSub('stat')"><i>👥</i>Statuts</button>
         <button class="admin-tab-btn" id="subtabSettings" onclick="showAdminSub('settings')"><i>⚙️</i>Réglages</button>
       </div>
@@ -3197,6 +3207,8 @@ async function tryDeviceGateAdmin(){
       </div>
 
       <!-- SETTINGS SUBVIEW -->
+      <div class="admin-subview" id="admin-clients"><div id="cliAdminHost"></div></div>
+
       <div class="admin-subview" id="admin-contrats">
         <div id="boAdminDerog"></div>
       </div>
@@ -5892,6 +5904,8 @@ function showView(view){
   document.getElementById('view-supervision').classList.toggle('active', view==='supervision');
   document.getElementById('view-backoffice').classList.toggle('active', view==='backoffice');
   document.getElementById('view-contrats').classList.toggle('active', view==='contrats');
+  document.getElementById('view-clients').classList.toggle('active', view==='clients');
+  document.getElementById('tabClientsBtn').classList.toggle('active', view==='clients');
   document.getElementById('view-rdv').classList.toggle('active', view==='rdv');
   document.getElementById('tabRdvBtn').classList.toggle('active', view==='rdv');
   if(typeof rdvOnViewChange === 'function') rdvOnViewChange(view);
@@ -5946,7 +5960,7 @@ function showAdminSub(sub){
   // contrôles) et « argent » (les salaires). On garde l'ancien nom comme raccourci pour qu'aucun
   // lien existant ne tombe dans le vide.
   if(sub === 'billing') sub = 'imports';
-  ['overview','day','prod','argent','remu','stat','imports','contrats','settings'].forEach(s=>{
+  ['overview','day','prod','argent','remu','stat','imports','contrats','clients','settings'].forEach(s=>{
     const view = document.getElementById('admin-'+s);
     if(view) view.classList.toggle('active', s===sub);
     const btnId = 'subtab'+s.charAt(0).toUpperCase()+s.slice(1);
@@ -5955,6 +5969,7 @@ function showAdminSub(sub){
     // r357 — la barre défile : on ramène l'onglet choisi sous les yeux, sinon il peut rester hors écran.
     if(btn && s===sub){ try{ btn.scrollIntoView({ behavior:'smooth', block:'nearest', inline:'center' }); }catch(e){} }
   });
+  if(sub==='clients'){ try{ if(window.cliAdminRendre) window.cliAdminRendre(); }catch(e){ console.warn(e); } }
   if(sub==='imports'){
     initBillingDefaults();
     renderUndoPanel();          // ↩️ rappelle qu'un import est encore annulable
@@ -41813,13 +41828,13 @@ async function renderAssistanceHistory(){
   // ── Interrupteur « tout laisser passer » (Admin) : si une règle de saisie se met à bloquer des contrats corrects
   //    (ex. le format des références change d'un coup), le patron l'active ; les contrats partent quand même,
   //    avec un drapeau rouge chez le backoffice qui vérifie et corrige avec l'agent.
-  var REGL_KEY = 'contratReglages', regl = { souple:false, envoi:'manuel', par:'', le:'', produits:{} }, reglUnsub = null;
+  var REGL_KEY = 'contratReglages', regl = { souple:false, envoi:'manuel', par:'', le:'', produits:{}, verrouMois:3 }, reglUnsub = null;
   // 05/12 — Une réponse « ce document n'existe pas » venant seulement de la copie locale de Chrome n'est PAS la vérité :
   // elle ne remplace plus la liste des produits. On attend la réponse du serveur ; sans réponse en 8 s, lecture forcée,
   // puis réparation automatique de la mémoire locale (sans envoi en attente, une fois par heure) — voir authReparerMemoireLocale.
   var reglServeurVu = false, reglPerime = false, reglVeille = null;
   function reglAppliquer(v){
-    regl = { souple: !!v.souple, envoi: v.envoi === 'auto' ? 'auto' : 'manuel', par: v.par || '', le: v.le || '', produits: (v.produits && typeof v.produits === 'object') ? v.produits : {} };
+    regl = { souple: !!v.souple, envoi: v.envoi === 'auto' ? 'auto' : 'manuel', par: v.par || '', le: v.le || '', produits: (v.produits && typeof v.produits === 'object') ? v.produits : {}, verrouMois: Number(v.verrouMois) >= 1 ? Number(v.verrouMois) : 3 };
     // 💸 r357 — Ce document est déjà écouté EN DIRECT ici. On publie la valeur fraîche pour que les
     // autres modules (Rendez-vous) s'en servent au lieu de relire Firebase toutes les 30 secondes :
     // c'était environ 9 600 lectures par jour jetées pour une information qu'on avait déjà.
@@ -42073,6 +42088,138 @@ async function renderAssistanceHistory(){
                   .map(function(y){ return Number(y.champs.numero); }).sort(function(a,b){ return a-b; });
     return n.length < 8 ? null : n[Math.floor(n.length/2)];
   }
+  // ══════════ DOUBLE SIGNATURE ilek ↔ Ohm (r413) ══════════
+  // Un client qui a un contrat ACTIF chez ilek ne doit pas être re-signé chez Ohm (et inversement) pendant 3 mois
+  // (réglable : regl.verrouMois) après la date d'activation demandée — à défaut, après la date de signature.
+  // Résilié, annulé ou impayé = libre. L'agent n'est JAMAIS prévenu (il pourrait ne pas envoyer un contrat déjà signé
+  // chez le fournisseur, et on ne pourrait plus en demander l'annulation) : seul le backoffice voit la comparaison.
+  var boLibres = {}, boLibresSig = '', boLibresT = 0, boLibresEnCours = false, boLibresP = Promise.resolve();
+  function boMajEtatsIlek(){                       // états ilek (fichier importé) + retours : une lecture au plus par minute
+    if(boLibresEnCours || Date.now() - boLibresT < 60000) return;
+    boLibresEnCours = true; boLibresT = Date.now();
+    boLibresP = Promise.all([ilekStatutsLire(), ilekRetoursLire()]).then(function(r){
+      var S = r[0] || { m:{} }, T = r[1] || { rows:[] }, L = {};
+      Object.keys(S.m || {}).forEach(function(k){ var e = S.m[k] && S.m[k].e; if(e === 'annule' || e === 'resilie') L[k] = true; });
+      (T.rows || []).forEach(function(w){ var k = ilekNormNum(w.numero); if(k) L[k] = true; });
+      var sig = Object.keys(L).sort().join(',');
+      boLibres = L;
+      if(sig !== boLibresSig){ boLibresSig = sig; try{ boRendre(); }catch(e){} }
+    }).catch(function(e){ console.warn('états ilek', e); }).then(function(){ boLibresEnCours = false; });
+  }
+  function boVerrouMois(){ var n = Number(regl && regl.verrouMois); return n >= 1 && n <= 24 ? Math.round(n) : 3; }
+  function boPlusMois(iso, n){ var d = new Date(iso + 'T12:00:00'); d.setMonth(d.getMonth() + n); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2); }
+  function boDebutVerrou(y){ var c = y.champs || {}; return isoValide(c.dateActivation) ? c.dateActivation : c.date; }
+  function boFinVerrou(y){ var d = boDebutVerrou(y); return isoValide(d) ? boPlusMois(d, boVerrouMois()) : ''; }
+  function boLibere(y){                            // résilié / annulé / impayé : le client peut être refait
+    if(y.libere) return true;                      // marqué à la main (Ohm : ses retours ne sont pas importés)
+    var c = y.champs || {};
+    return [c.numero, c.numeroGaz].filter(Boolean).some(function(z){ return boLibres[ilekNormNum(z)]; });
+  }
+  function boActif(y, auj){
+    if(y.statut !== 'attente' && y.statut !== 'conforme') return false;
+    if(boLibere(y)) return false;
+    var fin = boFinVerrou(y); return !!fin && auj <= fin;
+  }
+  function boMots(z, mini){ return String(z == null ? '' : z).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().split(/[^a-z0-9]+/).filter(function(m){ return m.length >= mini; }); }
+  function boCommun(a, b){ return a.some(function(m){ return b.indexOf(m) >= 0; }); }
+  function boNorm(z){ return String(z == null ? '' : z).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+  function boTels(z){ return String(z || '').split('/').map(function(t){ var d = t.replace(/\D/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }).filter(Boolean); }
+  // Compare deux clients sur 5 informations (nom, prénom, téléphone, email, adresse). Plusieurs infos doivent concorder.
+  function boComparer(a, b){
+    var r = { nom: boCommun(boMots(a.nom, 3), boMots(b.nom, 3)), prenom: boCommun(boMots(a.prenom, 2), boMots(b.prenom, 2)),
+              tel: boTels(a.telephone).some(function(t){ return boTels(b.telephone).indexOf(t) >= 0; }),
+              email: !!boNorm(a.email) && boNorm(a.email) === boNorm(b.email),
+              adresse: boNorm(a.adresse).length >= 8 && boNorm(a.adresse) === boNorm(b.adresse) };
+    r.n = [r.nom, r.prenom, r.tel, r.email, r.adresse].filter(Boolean).length;
+    r.retenu = !!((r.tel && (r.nom || r.email || r.adresse)) || (r.email && (r.nom || r.adresse)) || (r.nom && r.prenom && r.adresse) || r.n >= 3);
+    r.niveau = r.n >= 4 ? 'très probable' : 'possible';
+    return r;
+  }
+  function boDoubleSignature(x){                   // le contrat ACTIF de l'autre fournisseur qui ressemble le plus à x, ou null
+    if(produitDe(x) !== 'ilek' || x.doubleSignature || x.statut !== 'attente') return null;
+    var c = x.champs || {}, best = null;
+    var auj = (typeof todayStr === 'function') ? todayStr() : new Date().toISOString().slice(0, 10);
+    boTous.forEach(function(y){
+      if(y._key === x._key || produitDe(y) !== 'ilek' || fournisseurDe(y) === fournisseurDe(x) || !y.champs) return;
+      if(!boActif(y, auj)) return;
+      var r = boComparer(c, y.champs); if(!r.retenu) return;
+      if(!best || r.n > best.r.n) best = { y: y, r: r };
+    });
+    return best;
+  }
+  function boComparaisonHtml(x){
+    if(x.doubleSignature && x.doubleSignature.decision === 'faux')
+      return '<div style="margin-top:8px;font-size:12.5px;color:var(--muted);">✔ Double signature vérifiée par <b>' + esc(x.doubleSignature.par) + '</b> : faux positif.</div>';
+    var ds = boDoubleSignature(x); if(!ds) return '';
+    var y = ds.y, cy = y.champs || {}, c = x.champs || {}, r = ds.r, k = esc(x._key), fin = boFinVerrou(y);
+    function four(z){ return fournisseurDe(z) === 'ohm' ? 'Ohm' + (z.champs && z.champs.offreLib ? ', ' + z.champs.offreLib : '') : 'ilek'; }
+    function lig(nom, a, b, ok){
+      return '<tr><td style="color:var(--muted);padding:5px 8px 5px 0;">' + nom + '</td><td style="padding:5px 8px;">' + esc(a || '—') + '</td><td style="padding:5px 8px;">' + esc(b || '—') + '</td>' +
+             '<td style="padding:5px 0;text-align:center;font-weight:800;color:' + (ok === null ? 'var(--muted)' : ok ? 'var(--green)' : 'var(--red)') + ';">' + (ok === null ? '' : ok ? '✔' : '✖') + '</td></tr>';
+    }
+    return '<div style="margin-top:12px;border:2px solid var(--red);border-radius:10px;padding:12px 14px;background:rgba(229,72,77,.07);">' +
+      '<div style="font-weight:800;color:var(--red);">🚨 Double signature possible — à vérifier avant de valider</div>' +
+      '<div style="font-size:12.5px;color:var(--muted);margin:4px 0 8px;">Niveau : <b>' + r.niveau + '</b> (' + r.n + ' infos sur 5 identiques). Compare les deux fiches, puis choisis. L\'agent n\'est pas prévenu.</div>' +
+      '<table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr><th></th><th style="text-align:left;">Contrat qui arrive</th><th style="text-align:left;">Contrat existant</th><th></th></tr></thead><tbody>' +
+      lig('Fournisseur', four(x), four(y), null) + lig('Agent', x.agent, y.agent, null) +
+      lig('Signé le', isoVersFr(c.date), isoVersFr(cy.date), null) +
+      lig('Activation', c.dateActivation ? isoVersFr(c.dateActivation) : '', cy.dateActivation ? isoVersFr(cy.dateActivation) : '', null) +
+      lig('Statut', (STATUTS[x.statut] || {}).label, 'Actif jusqu\'au ' + (fin ? isoVersFr(fin) : '?') + ' (' + ((STATUTS[y.statut] || {}).label || '') + ')', null) +
+      lig('Nom', c.nom, cy.nom, r.nom) + lig('Prénom', c.prenom, cy.prenom, r.prenom) + lig('Téléphone', c.telephone, cy.telephone, r.tel) +
+      lig('Email', c.email, cy.email, r.email) + lig('Adresse', c.adresse, cy.adresse, r.adresse) +
+      '</tbody></table>' +
+      '<div class="ct-actions" style="margin-top:10px;"><button type="button" class="ct-btn" onclick="boDoubleDecision(\'' + k + '\',\'faux\')">Faux positif : c\'est un autre client</button>' +
+      '<button type="button" class="ct-btn ko" onclick="boDoubleDecision(\'' + k + '\',\'meme\')">C\'est le même client : refuser et demander l\'annulation</button></div></div>';
+  }
+  window.boAnnulEtat = async function(key, etat){        // à demander → demandée → confirmée
+    if(!boAgent) return;
+    try{
+      await boModifier(key, function(v){
+        if(!v.doubleSignature || !v.doubleSignature.annulation) throw new Error('Pas d\'annulation pour ce contrat.');
+        v.doubleSignature.annulation.etat = etat; v.doubleSignature.annulation['le_' + etat] = new Date().toISOString(); v.doubleSignature.annulation['par_' + etat] = boAgent;
+      });
+      toast(etat === 'confirmee' ? '✔ Annulation confirmée par le fournisseur' : etat === 'demandee' ? '📨 Marqué : annulation demandée' : '↩️ Remis à demander', 'ok');
+    }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
+  };
+  window.boLiberer = async function(key, on){            // contrat Ohm résilié / impayé : le client peut être refait chez ilek
+    if(!boAgent) return;
+    var cible = boTous.filter(function(x){ return x._key === key; })[0]; if(!cible) return;
+    var motif = '';
+    if(on){
+      motif = window.prompt('Résilié ou impayé ? (écris « résilié » ou « impayé »)', 'résilié'); if(motif === null) return;
+      if(!(await uiConfirm({ titre:'Libérer ce client ?', icone:'🔓', texte:'Le contrat n\'est plus compté comme actif : le client pourra être re-signé chez l\'autre fournisseur sans alerte.',
+          details:[['Client', nomChamps(cible.champs)], ['Contrat', '#' + (cible.champs.numero || '')]], oui:'Oui, libérer', non:'Annuler' }))) return;
+    }
+    try{
+      await boModifier(key, function(v){ if(on) v.libere = { motif: String(motif || 'résilié').slice(0, 40), par: boAgent, le: new Date().toISOString() }; else delete v.libere; });
+      toast(on ? '🔓 Client libéré' : '🔒 Contrat de nouveau actif', 'ok');
+    }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
+  };
+  window.boDoubleDecision = async function(key, decision){
+    if(!boAgent) return;
+    var cible = boTous.filter(function(x){ return x._key === key; })[0], ds = cible && boDoubleSignature(cible);
+    if(!cible || !ds) return;
+    var quoi = fournisseurDe(ds.y) === 'ohm' ? 'Ohm' : 'ilek';
+    if(decision === 'meme' && !(await uiConfirm({ titre:'Même client : refuser ce contrat ?', icone:'🚫', ton:'danger',
+        texte:'Le contrat passe « Pas valide » (il ne part nulle part) et il est ajouté à la liste des annulations à demander au fournisseur.',
+        details:[['Client', nomChamps(cible.champs)], ['Déjà actif chez', quoi + ' (agent ' + ds.y.agent + ')']], oui:'Oui, même client', non:'Annuler' }))) return;
+    try{
+      await boModifier(key, function(v){
+        if(v.statut !== 'attente') throw new Error('Ce contrat a déjà été traité par quelqu\'un d\'autre.');
+        var maintenant = new Date().toISOString();
+        v.doubleSignature = { decision: decision, par: boAgent, le: maintenant, niveau: ds.r.niveau,
+          avec: { cle: ds.y._key, fournisseur: fournisseurDe(ds.y), numero: (ds.y.champs || {}).numero || '', agent: ds.y.agent || '' } };
+        if(decision === 'meme'){
+          v.doubleSignature.annulation = { etat: 'a_demander', le: maintenant };
+          v.statut = 'refuse'; v.commentaire = 'Double signature : client déjà actif chez ' + quoi + ' — annulation à demander au fournisseur.'; v.commentaireVisible = false;
+          v.decidePar = boAgent; v.decideLe = maintenant; v.envoye = false;
+        }
+      });
+      toast(decision === 'meme' ? '🚫 Refusé : à demander au fournisseur d\'annuler ce contrat' : '✔ Noté : faux positif', 'ok');
+      try{ logAudit(boAgent, 'Double signature ' + (decision === 'meme' ? 'CONFIRMÉE (refusé)' : 'écartée (faux positif)') + ' : ' + key.split(':').pop(), ''); }catch(e){}
+    }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
+  };
+
   function boDrapeaux(x){
     var c = x.champs || {}, f = [];
     var auj = (typeof todayStr === 'function') ? todayStr() : new Date().toISOString().slice(0,10);
@@ -42104,6 +42251,8 @@ async function renderAssistanceHistory(){
     if(produitDe(x) === 'prime' && typ !== null && /^\d{3,5}$/.test(c.numero || '') && Math.abs(Number(c.numero) - typ) > 400)
       f.push({t:'🔢 Le numéro #' + esc(c.numero) + ' est très éloigné des derniers contrats (autour de #' + typ + ') — faute de frappe ?', w:true});
     (x.doutes || []).forEach(function(t){ f.push({t:esc(t), w:true}); });
+    var dsig = boDoubleSignature(x);
+    if(dsig) f.unshift({t:'🚨 DOUBLE SIGNATURE POSSIBLE (' + dsig.r.niveau + ') — ce client semble déjà avoir un contrat actif chez ' + (fournisseurDe(dsig.y) === 'ohm' ? 'Ohm' : 'ilek') + ' : voir la comparaison ci-dessous avant de valider', w:false});
     return f;
   }
 
@@ -42231,6 +42380,7 @@ async function renderAssistanceHistory(){
 
   function boRendre(){
     var el = document.getElementById('boListe'); if(!el) return;
+    try{ boMajEtatsIlek(); }catch(e){}
     var att = boFile(), attAll = boFile(true);
     var dem = boTous.filter(function(x){ return x.statut === 'derogation'; })
                     .sort(function(a,b){ return (a.creeLe||'').localeCompare(b.creeLe||''); });
@@ -42262,7 +42412,8 @@ async function renderAssistanceHistory(){
          '<button type="button" class="ct-btn" style="' + (boProd === 'ilek' ? 'background:#158053;color:#CEFF00;border-color:#158053;' : 'color:#158053;') + '" onclick="boProduit(\'ilek\')">ILEK (' + nbIlek + ')</button>' +
          '<button type="button" class="ct-btn" style="' + (boProd === 'ohm' ? 'background:linear-gradient(135deg,#1070B0,#38A870);color:#fff;border-color:#1888A8;' : 'color:#1888A8;') + '" onclick="boProduit(\'ohm\')">OHM (' + nbOhm + ')</button></div>';
     h += '<div class="bo-tabs"><button type="button" class="bo-tab' + (boVue === 'file' ? ' on' : '') + '" title="Les contrats à vérifier" onclick="boVueChoisir(\'file\')">📥 À vérifier (' + att.length + ')</button>' +
-         '<button type="button" class="bo-tab' + (boVue === 'faits' ? ' on' : '') + '" title="Les contrats déjà traités : copier le message pour Telegram, marquer envoyé, remettre à vérifier" onclick="boVueChoisir(\'faits\')">🗂️ Traités (' + tousFaits.length + ')</button></div>';
+         '<button type="button" class="bo-tab' + (boVue === 'faits' ? ' on' : '') + '" title="Les contrats déjà traités : copier le message pour Telegram, marquer envoyé, remettre à vérifier" onclick="boVueChoisir(\'faits\')">🗂️ Traités (' + tousFaits.length + ')</button>' +
+         '<button type="button" class="bo-tab' + (boVue === 'annul' ? ' on' : '') + '" title="Contrats refusés pour double signature : annulation à demander au fournisseur" onclick="boVueChoisir(\'annul\')">🚫 Annulations à demander (' + boTous.filter(function(x){ return x.doubleSignature && x.doubleSignature.annulation && x.doubleSignature.annulation.etat !== 'confirmee'; }).length + ')</button></div>';
 
     if(boVue === 'file'){
       if(!att.length){
@@ -42284,7 +42435,7 @@ async function renderAssistanceHistory(){
           '<div class="bo-sub">Envoyé par <b>' + esc(cur.agent) + '</b> à ' + esc(heure(cur.creeLe)) + ' · en attente depuis ' + esc(attenteTexte(cur.creeLe)) + '</div>';
         if(f.length) h += f.map(function(d){ return '<span class="ct-flag' + (d.w ? ' warn' : '') + '" style="display:block;margin-top:8px;">' + d.t + '</span>'; }).join('');
         else h += '<div class="bo-ok">✔ Rien à signaler sur ce contrat</div>';
-        h += boChamps(cur) +
+        h += boComparaisonHtml(cur) + boChamps(cur) +
           '<div class="ct-field" style="margin-top:16px;"><label>Commentaire (facultatif)</label>' +
           '<div class="bo-chips">' + BO_MOTIFS.map(function(m){ return '<button type="button" class="bo-chip" title="Ajoute ce motif au commentaire (tu peux en cliquer plusieurs ou écrire ton texte)" data-t="' + esc(m) + '" onclick="boChip(\'' + k + '\',this.dataset.t)">+ ' + esc(m) + '</button>'; }).join('') + '</div>' +
           '<textarea id="bo_c_' + k + '" rows="2" placeholder="Ex. : l\'agent n\'a pas demandé la note au client…">' + esc(b.txt || '') + '</textarea>' +
@@ -42296,6 +42447,22 @@ async function renderAssistanceHistory(){
           '<button type="button" class="ct-btn ko" title="Le contrat n\'est pas valide (plus de 75 ans, curatelle, impayé…). Il ne part nulle part. Une confirmation est demandée. Raccourci : touche P" onclick="boDecider(\'' + k + '\',\'refuse\')">❌ Pas valide<small>ne part nulle part · touche P</small></button></div>' +
           '<div class="bo-keys">Raccourcis (hors zone de texte) : <kbd>C</kbd> conforme · <kbd>N</kbd> non conforme · <kbd>P</kbd> pas valide · <kbd>↑</kbd> <kbd>↓</kbd> contrat précédent / suivant. Une décision peut être annulée pendant 8 secondes.</div></div></div>';
       }
+    } else if(boVue === 'annul'){
+      var an = boTous.filter(function(x){ return x.doubleSignature && x.doubleSignature.annulation; }).sort(function(a, b){
+        var o = { a_demander:0, demandee:1, confirmee:2 }; return (o[a.doubleSignature.annulation.etat] - o[b.doubleSignature.annulation.etat]) || String(b.decideLe || '').localeCompare(String(a.decideLe || '')); });
+      h += '<div class="section-sub" style="margin:2px 0 8px;">Contrats refusés car le client avait déjà un contrat actif chez l\'autre fournisseur. Il faut demander au fournisseur d\'annuler le contrat refusé, puis noter où on en est.</div>';
+      if(!an.length) h += '<div class="empty" style="padding:18px 0;">Aucune annulation à demander.</div>';
+      an.forEach(function(x){
+        var k = esc(x._key), d = x.doubleSignature, a = d.annulation, etat = a.etat, ou = fournisseurDe(x) === 'ohm' ? 'Ohm' : 'ilek';
+        var lib = { a_demander:'<b style="color:var(--red);">⏳ À demander</b>', demandee:'<b style="color:var(--amber);">📨 Demandée</b>', confirmee:'<b style="color:var(--green);">✔ Confirmée</b>' }[etat] || etat;
+        h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + '#' + esc(x.champs.numero) + ' · ' + esc(nomChamps(x.champs)) + '</b><span class="ct-badge">' + lib + '</span></div>' +
+             '<div style="font-size:13px;margin-top:6px;">À faire annuler chez <b>' + ou + '</b> · vendeur <b>' + esc(x.agent) + '</b> · activation demandée ' + esc(x.champs.dateActivation ? isoVersFr(x.champs.dateActivation) : '—') + '</div>' +
+             '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Le client est déjà actif chez ' + (d.avec.fournisseur === 'ohm' ? 'Ohm' : 'ilek') + (d.avec.numero ? ' (#' + esc(d.avec.numero) + ')' : '') + ' · décidé par ' + esc(d.par) + ' le ' + esc(jourHeure(d.le)) + '</div>' +
+             '<div class="ct-actions">' +
+             (etat === 'a_demander' ? '<button type="button" class="ct-btn ok" onclick="boAnnulEtat(\'' + k + '\',\'demandee\')">📨 J\'ai demandé l\'annulation</button>' : '') +
+             (etat !== 'confirmee' ? '<button type="button" class="ct-btn ok" onclick="boAnnulEtat(\'' + k + '\',\'confirmee\')">✔ Annulation confirmée</button>' : '') +
+             (etat !== 'a_demander' ? '<button type="button" class="ct-btn" onclick="boAnnulEtat(\'' + k + '\',\'a_demander\')">↩️ Remettre à demander</button>' : '') + '</div></div>';
+      });
     } else {
       var pasEnvoyes = tousFaits.filter(function(x){ return (x.statut === 'conforme' || x.statut === 'non_conforme') && !x.envoye; }).length;
       var fait = tousFaits.filter(function(x){ return boFiltre !== 'aenvoyer' || ((x.statut === 'conforme' || x.statut === 'non_conforme') && !x.envoye); }).slice(0,60);
@@ -42323,6 +42490,7 @@ async function renderAssistanceHistory(){
              (aEnvoyer ? '<button type="button" class="ct-btn" onclick="boCopier(\'' + k + '\')">📋 Copier seulement</button>' : '') +
              (aEnvoyer && !x.envoye ? '<button type="button" class="ct-btn ok" onclick="boMarquerEnvoye(\'' + k + '\', true)">✔ Marquer envoyé</button>' : '') +
              (aEnvoyer && x.envoye ? '<button type="button" class="ct-btn" onclick="boMarquerEnvoye(\'' + k + '\', false)">Retirer « envoyé »</button>' : '') +
+             (fournisseurDe(x) === 'ohm' && x.statut === 'conforme' ? (x.libere ? '<button type="button" class="ct-btn" title="Le contrat redevient actif (le client est de nouveau protégé)" onclick="boLiberer(\'' + k + '\', false)">🔒 Remettre actif (libéré : ' + esc(x.libere.motif) + ')</button>' : '<button type="button" class="ct-btn nc" title="Contrat Ohm résilié ou impayé : le client pourra être refait chez ilek" onclick="boLiberer(\'' + k + '\', true)">🔓 Marquer résilié / impayé</button>') : '') +
              '<button type="button" class="ct-btn" onclick="boRemettre(\'' + k + '\')">↩️ Remettre à vérifier</button></div></div>';
       });
     }
@@ -45168,8 +45336,98 @@ async function renderAssistanceHistory(){
   }
 
   // ───────────────── branchement sur le changement d'onglet ─────────────────
+  // ══════════ PORTEFEUILLE CLIENTS (r414) ══════════
+  // Les clients énergie (ilek + Ohm) déjà signés, pour pouvoir les rappeler plus tard. Les contrats refusés, annulés, résiliés ou impayés n'en font pas partie.
+  function cliClients(tous){
+    var auj = (typeof todayStr === 'function') ? todayStr() : new Date().toISOString().slice(0, 10), vus = {}, out = [];
+    tous.forEach(function(y){
+      if(!y.champs || produitDe(y) !== 'ilek') return;
+      if(y.statut !== 'attente' && y.statut !== 'conforme' && y.statut !== 'non_conforme') return;
+      if(boLibere(y)) return;
+      var c = y.champs, cle = boNorm(c.nom) + '|' + boNorm(c.prenom) + '|' + (boTels(c.telephone)[0] || boNorm(c.email));
+      var fin = boFinVerrou(y), ohm = fournisseurDe(y) === 'ohm';
+      var r = { agent: y.agent || '', nom: c.nom || '', prenom: c.prenom || '', four: ohm ? 'Ohm' : 'ilek', offre: ohm ? (c.offreLib || '') : (TYPES_ILEK[c.type] || c.type || ''),
+                date: c.date || '', activation: c.dateActivation || '', fin: fin, bloque: !!fin && auj <= fin, tel: c.telephone || '', email: c.email || '', adresse: c.adresse || '', kva: c.puissance || '' };
+      if(vus[cle]){ var i = vus[cle] - 1; if(r.fin > out[i].fin){ r.four = out[i].four === r.four ? r.four : out[i].four + ' + ' + r.four; out[i] = r; } else if(out[i].four.indexOf(r.four) < 0){ out[i].four += ' + ' + r.four; } return; }
+      out.push(r); vus[cle] = out.length;
+    });
+    return out.sort(function(a, b){ return (a.nom + a.prenom).localeCompare(b.nom + b.prenom); });
+  }
+  var cliMem = { agent:'', t:0, l:null };
+  window.cliChoisirAgent = async function(){
+    var v = document.getElementById('cliAgentSelect').value, sel = document.getElementById('ctAgentSelect');
+    if(!v){ ctAgent = null; cliAgentRendre(); return; }
+    if(sel){ sel.value = v; await window.ctOnAgentChange(); }          // même vérification du mot de passe que « Envoyer un contrat »
+    if(!ctAgent) document.getElementById('cliAgentSelect').value = '';
+    cliAgentRendre();
+  };
+  async function cliAgentRendre(){
+    var host = document.getElementById('cliAgentHost'); if(!host) return;
+    var sel = document.getElementById('cliAgentSelect');
+    if(sel && sel.options.length <= 1 && typeof agentsReels === 'function'){ agentsReels().forEach(function(n){ var o = document.createElement('option'); o.value = n; o.textContent = n; sel.appendChild(o); }); }
+    if(sel && ctAgent) sel.value = ctAgent;
+    if(!ctAgent){ host.innerHTML = '<div class="empty">Choisis ton nom pour voir tes clients.</div>'; return; }
+    host.innerHTML = '<div class="empty">Chargement…</div>';
+    try{
+      if(cliMem.agent !== ctAgent || Date.now() - cliMem.t > 30000){
+        var snap = await rangePrefix(CT_PREFIX + slugDe(ctAgent) + ':').get(), l = [];
+        snap.forEach(function(doc){ var v = lire(doc); if(v) l.push(v); });
+        try{ boMajEtatsIlek(); await boLibresP; }catch(e){}
+        cliMem = { agent: ctAgent, t: Date.now(), l: l };
+      }
+      var cl = cliClients(cliMem.l);
+      if(!cl.length){ host.innerHTML = '<div class="empty">Aucun client énergie pour le moment.</div>'; return; }
+      host.innerHTML = '<div class="section-sub" style="margin:0 0 8px;">' + cl.length + ' client(s). « Bloqué » = ce client ne peut pas être signé chez l\'autre fournisseur avant cette date.</div>' +
+        '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13.5px;"><thead><tr style="text-align:left;color:var(--muted);"><th style="padding:6px 8px;">Nom</th><th style="padding:6px 8px;">Prénom</th><th style="padding:6px 8px;">Fournisseur</th><th style="padding:6px 8px;">Bloqué jusqu\'au</th></tr></thead><tbody>' +
+        cl.map(function(c){ return '<tr style="border-top:1px solid var(--border);"><td style="padding:6px 8px;">' + esc(c.nom) + '</td><td style="padding:6px 8px;">' + esc(c.prenom) + '</td><td style="padding:6px 8px;">' + esc(c.four) + '</td><td style="padding:6px 8px;">' +
+          (c.bloque ? '🔒 ' + esc(isoVersFr(c.fin)) : '<span style="color:var(--muted);">plus bloqué</span>') + '</td></tr>'; }).join('') + '</tbody></table></div>';
+    }catch(e){ host.innerHTML = '<div class="empty">Lecture impossible : ' + esc(e && e.message ? e.message : e) + '</div>'; }
+  }
+  var cliAdmin = { coord:false, agent:'', msg:'' };
+  window.cliAdminRendre = async function(){
+    var host = document.getElementById('cliAdminHost'); if(!host) return;
+    host.innerHTML = '<div class="empty">Chargement…</div>';
+    var tous;
+    try{ ilekMem.tousT = 0; tous = await ilekContratsTous(); try{ boMajEtatsIlek(); await boLibresP; }catch(e){} }
+    catch(e){ host.innerHTML = '<div class="empty">Lecture impossible : ' + esc(e && e.message ? e.message : e) + '</div>'; return; }
+    var cl = cliClients(tous), par = {};
+    cl.forEach(function(c){ var a = par[c.agent] || (par[c.agent] = { n:0, ilek:0, ohm:0, bloques:0 }); a.n++; if(c.four.indexOf('Ohm') >= 0) a.ohm++; if(c.four.indexOf('ilek') >= 0) a.ilek++; if(c.bloque) a.bloques++; });
+    var agents = Object.keys(par).sort(), vue = cl.filter(function(c){ return !cliAdmin.agent || c.agent === cliAdmin.agent; });
+    var h = '<div class="card"><h3 style="margin:0 0 4px;">👤 Clients énergie (ilek + Ohm)</h3><div class="section-sub" style="margin:0 0 10px;">' + cl.length + ' client(s) · hors contrats refusés, annulés, résiliés ou impayés.</div>' +
+      '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13.5px;"><thead><tr style="text-align:left;color:var(--muted);"><th style="padding:6px 8px;">Agent</th><th style="padding:6px 8px;">Clients</th><th style="padding:6px 8px;">ilek</th><th style="padding:6px 8px;">Ohm</th><th style="padding:6px 8px;">Encore bloqués</th><th></th></tr></thead><tbody>' +
+      agents.map(function(a){ var p = par[a]; return '<tr style="border-top:1px solid var(--border);"><td style="padding:6px 8px;"><b>' + esc(a) + '</b></td><td style="padding:6px 8px;">' + p.n + '</td><td style="padding:6px 8px;">' + p.ilek + '</td><td style="padding:6px 8px;">' + p.ohm + '</td><td style="padding:6px 8px;">' + p.bloques + '</td><td style="padding:6px 8px;"><button type="button" class="ct-btn" onclick="cliAdminAgent(\'' + esc(a).replace(/'/g, '\\\'') + '\')">Voir</button></td></tr>'; }).join('') + '</tbody></table></div>' +
+      '<div class="ct-actions" style="margin-top:12px;align-items:center;"><label style="display:flex;gap:6px;align-items:center;cursor:pointer;"><input type="checkbox" ' + (cliAdmin.coord ? 'checked ' : '') + 'onchange="cliAdminCoord(this.checked)"> Afficher les coordonnées (téléphone, email, adresse, kVA)</label>' +
+      '<button type="button" class="ct-btn ok" onclick="cliAdminCsv()">⬇️ Exporter en CSV' + (cliAdmin.agent ? ' (' + esc(cliAdmin.agent) + ')' : '') + '</button>' +
+      (cliAdmin.agent ? '<button type="button" class="ct-btn" onclick="cliAdminAgent(\'\')">Voir tous les agents</button>' : '') + '</div>' +
+      '<div class="ct-actions" style="margin-top:10px;align-items:center;"><label>🔒 Durée du blocage : <input type="number" id="cliVerrou" min="1" max="24" value="' + boVerrouMois() + '" style="width:64px;"> mois après l\'activation</label><button type="button" class="ct-btn" onclick="cliAdminVerrou()">Enregistrer</button></div></div>' +
+      '<div class="card" style="margin-top:12px;"><h3 style="margin:0 0 8px;">' + (cliAdmin.agent ? 'Clients de ' + esc(cliAdmin.agent) : 'Tous les clients') + ' (' + vue.length + ')</h3>' +
+      (vue.length ? '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13px;"><thead><tr style="text-align:left;color:var(--muted);"><th style="padding:5px 8px;">Nom</th><th style="padding:5px 8px;">Prénom</th><th style="padding:5px 8px;">Agent</th><th style="padding:5px 8px;">Fournisseur</th><th style="padding:5px 8px;">Offre</th><th style="padding:5px 8px;">Bloqué jusqu\'au</th>' +
+        (cliAdmin.coord ? '<th style="padding:5px 8px;">Téléphone</th><th style="padding:5px 8px;">Email</th><th style="padding:5px 8px;">Adresse</th><th style="padding:5px 8px;">kVA</th>' : '') + '</tr></thead><tbody>' +
+        vue.slice(0, 400).map(function(c){ return '<tr style="border-top:1px solid var(--border);"><td style="padding:5px 8px;">' + esc(c.nom) + '</td><td style="padding:5px 8px;">' + esc(c.prenom) + '</td><td style="padding:5px 8px;">' + esc(c.agent) + '</td><td style="padding:5px 8px;">' + esc(c.four) + '</td><td style="padding:5px 8px;">' + esc(c.offre) + '</td><td style="padding:5px 8px;">' + (c.bloque ? '🔒 ' + esc(isoVersFr(c.fin)) : '<span style="color:var(--muted);">libre</span>') + '</td>' +
+          (cliAdmin.coord ? '<td style="padding:5px 8px;">' + esc(c.tel) + '</td><td style="padding:5px 8px;">' + esc(c.email) + '</td><td style="padding:5px 8px;">' + esc(c.adresse) + '</td><td style="padding:5px 8px;">' + esc(c.kva) + '</td>' : '') + '</tr>'; }).join('') + '</tbody></table></div>' +
+        (vue.length > 400 ? '<div class="section-sub">Les 400 premiers sont affichés : le CSV contient tout.</div>' : '') : '<div class="empty">Aucun client.</div>') + '</div>';
+    host.innerHTML = h;
+    window.__cliVue = vue;
+  };
+  window.cliAdminAgent = function(a){ cliAdmin.agent = a; window.cliAdminRendre(); };
+  window.cliAdminCoord = function(on){ cliAdmin.coord = !!on; window.cliAdminRendre(); };
+  window.cliAdminCsv = function(){
+    var vue = window.__cliVue || [];
+    function q(z){ return '"' + String(z == null ? '' : z).replace(/"/g, '""') + '"'; }
+    var lignes = [['Agent','Nom','Prénom','Fournisseur','Offre','Signé le','Activation demandée','Bloqué jusqu\'au','Téléphone','Email','Adresse','kVA']].concat(vue.map(function(c){
+      return [c.agent, c.nom, c.prenom, c.four, c.offre, c.date ? isoVersFr(c.date) : '', c.activation ? isoVersFr(c.activation) : '', c.fin ? isoVersFr(c.fin) : '', c.tel, c.email, c.adresse, c.kva]; }));
+    billingDownload(lignes.map(function(l){ return l.map(q).join(';'); }).join('\r\n'), 'clients-energie' + (cliAdmin.agent ? '-' + slugDe(cliAdmin.agent) : '') + '-' + todayStr() + '.csv', 'text/csv');
+    try{ logAudit('Admin', 'Export CSV des clients énergie' + (cliAdmin.agent ? ' (' + cliAdmin.agent + ')' : ''), ''); }catch(e){}
+  };
+  window.cliAdminVerrou = async function(){
+    var n = Math.round(Number((document.getElementById('cliVerrou') || {}).value));
+    if(!(n >= 1 && n <= 24)){ toast('⚠️ Choisis entre 1 et 24 mois', 'warn'); return; }
+    if(await reglEcrire({ verrouMois: n })){ toast('🔒 Blocage réglé à ' + n + ' mois', 'ok'); try{ logAudit('Admin', 'Durée du blocage ilek/Ohm : ' + n + ' mois', ''); }catch(e){} window.cliAdminRendre(); }
+  };
+
   window.ctOnViewChange = function(view){
     try{
+      if(view === 'clients'){ ctPeuplerSelect(); cliAgentRendre(); }
       if(view === 'contrats'){ ctPeuplerSelect(); if(ctAgent) ctStart(); } else { ctStop(); }
       if(view === 'backoffice'){ if(typeof currentBackofficeAgent !== 'undefined' && currentBackofficeAgent) window.boStart(currentBackofficeAgent); }
       // l'écoute du backoffice reste active sur les autres pages : c'est elle qui déclenche les alertes
