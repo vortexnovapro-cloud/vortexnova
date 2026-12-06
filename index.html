@@ -1696,6 +1696,7 @@ async function tryDeviceGateAdmin(){
         </div>
         <div class="ct-grid">
           <div class="ct-field"><label>Fait le</label><input type="date" id="ct_date"></div>
+          <div class="ct-field ct-ilek-only" style="display:none;"><label>Date d'activation demandée</label><input type="date" id="ct_dateActivation"><div class="ct-hint">La date d'activation que tu as choisie chez le fournisseur (ilek ou Ohm).</div></div>
           <div class="ct-field ct-prime-only"><label>Produit</label><input type="text" id="ct_produit" value="Contrat Prime" readonly tabindex="-1" style="opacity:.75;cursor:not-allowed;" title="Fixe : toujours « Contrat Prime »"></div>
           <div class="ct-field ct-ohm-only" style="display:none;"><label>Offre Ohm</label><select id="ct_offre" onchange="ctChangerProduit()"><option value="">— Choisis —</option><option value="premiohm">Premi'Ohm — prix fixe 3 ans</option><option value="weekend">Week-End — électricité seule</option></select><div class="ct-hint" id="ctOffreHint" style="display:none;">Option : heures pleines / heures creuses (automatique).</div></div>
           <div class="ct-field ct-ilek-only" style="display:none;"><label>Type de contrat</label><select id="ct_type" onchange="ctChangerProduit()"><option value="">— Choisis —</option><option value="electricite">Électricité</option><option value="gaz">Gaz</option><option value="dual">Dual (électricité + gaz)</option></select></div>
@@ -41387,7 +41388,7 @@ async function renderAssistanceHistory(){
     var erreurs = [], bad = {};
     var auj = (typeof todayStr === 'function') ? todayStr() : new Date().toISOString().slice(0,10);
     var c = {
-      date: brut.date, produit: 'Ilek', type: brut.type || '', puissance: String(brut.puissance || ''),
+      date: brut.date, dateActivation: String(brut.dateActivation || ''), produit: 'Ilek', type: brut.type || '', puissance: String(brut.puissance || ''),
       car: (brut.type === 'gaz' || brut.type === 'dual') ? String(brut.car || '').replace(/k\s*wh(\s*\/\s*an)?/gi, '').replace(/[\s.,\u00a0\u202f]/g, '') : '',
       numero: String(brut.numero||'').trim().toUpperCase().replace(/\s+/g,''),
       numeroGaz: (brut.type === 'dual') ? String(brut.numeroGaz||'').trim().toUpperCase().replace(/\s+/g,'') : '',
@@ -41402,6 +41403,12 @@ async function renderAssistanceHistory(){
       var ecart = joursEntre(c.date, auj);
       if(ecart < 0) err('date', 'La date « Fait le » est dans le futur.');
       else if(ecart > 60) err('date', 'La date « Fait le » date de plus de 60 jours — vérifie le jour, le mois et l\'année.');
+    }
+    if(!isoValide(c.dateActivation)) err('dateActivation', 'La date d\'activation demandée est obligatoire.');
+    else if(isoValide(c.date)){
+      var ecartAct = joursEntre(c.date, c.dateActivation);
+      if(ecartAct < 0) err('dateActivation', 'La date d\'activation ne peut pas être avant la date « Fait le ».');
+      else if(ecartAct > 92) err('dateActivation', 'La date d\'activation est à plus de 3 mois de la date « Fait le » — vérifie le jour, le mois et l\'année.');
     }
     if(!TYPES_ILEK[c.type]) err('type', 'Choisis le type de contrat (électricité, gaz ou dual).');
     if(c.type === 'electricite' || c.type === 'dual'){
@@ -41616,18 +41623,18 @@ async function renderAssistanceHistory(){
   function ctLireFormulaire(){
     function v(id){ var e = document.getElementById(id); return e ? e.value : ''; }
     return { produitCle:ctProduitCourant(), offre:v('ct_offre'), prenom:v('ct_prenom'), type:v('ct_type'), puissance:v('ct_puissance'), car:v('ct_car'),
-             date:v('ct_date'), produit:'Contrat Prime', numero:v('ct_numero'), numeroGaz:v('ct_numeroGaz'), reference:v('ct_reference'), refClient:v('ct_refClient'),
+             date:v('ct_date'), dateActivation:v('ct_dateActivation'), produit:'Contrat Prime', numero:v('ct_numero'), numeroGaz:v('ct_numeroGaz'), reference:v('ct_reference'), refClient:v('ct_refClient'),
              civilite:v('ct_civilite'), nom:v('ct_nom'), naissance:v('ct_naissance'), ageConfirme:!!(document.getElementById('ct_ageConfirme') && document.getElementById('ct_ageConfirme').checked), adresse:v('ct_adresse'),
              email:v('ct_email'), telephone:v('ct_telephone'), telephone2:v('ct_telephone2') };
   }
   function ctMarquerErreurs(bad){
-    ['date','offre','produit','numero','numeroGaz','refClient','reference','civilite','nom','prenom','type','puissance','car','naissance','ageConfirme','adresse','email','telephone','telephone2'].forEach(function(k){
+    ['date','dateActivation','offre','produit','numero','numeroGaz','refClient','reference','civilite','nom','prenom','type','puissance','car','naissance','ageConfirme','adresse','email','telephone','telephone2'].forEach(function(k){
       var e = document.getElementById('ct_'+k); if(e) e.classList.toggle('ct-bad', !!bad[k]);
     });
   }
 
   function ctViderFormulaire(){
-    ['ct_offre','ct_numero','ct_numeroGaz','ct_refClient','ct_reference','ct_nom','ct_prenom','ct_type','ct_puissance','ct_car','ct_naissance','ct_adresse','ct_email','ct_telephone','ct_telephone2'].forEach(function(i){
+    ['ct_offre','ct_dateActivation','ct_numero','ct_numeroGaz','ct_refClient','ct_reference','ct_nom','ct_prenom','ct_type','ct_puissance','ct_car','ct_naissance','ct_adresse','ct_email','ct_telephone','ct_telephone2'].forEach(function(i){
       var e = document.getElementById(i); if(e) e.value = '';
     });
     var ac = document.getElementById('ct_ageConfirme'); if(ac) ac.checked = false;
@@ -41647,7 +41654,7 @@ async function renderAssistanceHistory(){
     var box = document.getElementById('ctErreurs');
     var souple = null;                               // mode « tout laisser passer » : seules les cases VIDES bloquent encore
     if(res.erreurs.length && await reglLire()){
-      var vides = (brut.produitCle === 'ilek' || brut.produitCle === 'ohm' ? (brut.produitCle === 'ohm' ? ['offre','date','numero'] : ['date','numero']).concat(brut.type === 'dual' ? ['numeroGaz'] : [], (brut.type === 'gaz' || brut.type === 'dual') ? ['car'] : [], ['nom','prenom','type','naissance','adresse','email','telephone']) : ['date','numero','reference','nom','naissance','adresse','email','telephone']).filter(function(k){ return !String(brut[k] || '').trim(); });
+      var vides = (brut.produitCle === 'ilek' || brut.produitCle === 'ohm' ? (brut.produitCle === 'ohm' ? ['offre','date','dateActivation','numero'] : ['date','dateActivation','numero']).concat(brut.type === 'dual' ? ['numeroGaz'] : [], (brut.type === 'gaz' || brut.type === 'dual') ? ['car'] : [], ['nom','prenom','type','naissance','adresse','email','telephone']) : ['date','numero','reference','nom','naissance','adresse','email','telephone']).filter(function(k){ return !String(brut[k] || '').trim(); });
       if(!vides.length){ souple = res.erreurs.slice(); ctMarquerErreurs({}); }
     }
     if(res.erreurs.length && !souple){
@@ -42065,7 +42072,7 @@ async function renderAssistanceHistory(){
     var c = x.champs || {};
     function l(nom, val){ return '<div><span>' + nom + '</span>' + esc(val) + '</div>'; }
     if(c.produit === 'Ilek') return '<div class="ct-fields">' +
-      l('Fait le', isoVersFr(c.date)) + l('Produit', (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type)) + (c.option ? l('Option', c.option) : '') + (c.type === 'dual' ? l('N° contrat électricité', c.numero) + l('N° contrat gaz', c.numeroGaz) : l('N° de contrat', c.numero)) +
+      l('Fait le', isoVersFr(c.date)) + (c.dateActivation ? l('Activation demandée', isoVersFr(c.dateActivation)) : '') + l('Produit', (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type)) + (c.option ? l('Option', c.option) : '') + (c.type === 'dual' ? l('N° contrat électricité', c.numero) + l('N° contrat gaz', c.numeroGaz) : l('N° de contrat', c.numero)) +
       l('Client', nomChamps(c)) + (c.ageConfirme ? l('Âge', 'Confirmé : 18 à 75 ans') : l('Naissance', isoVersFr(c.naissance))) + (c.puissance ? l('Puissance', c.puissance + ' kVA') : '') + (c.car ? l('CAR (gaz)', c.car + ' kWh/an') : '') +
       l('Téléphone', c.telephone) + l('Email', c.email) + l('Adresse', c.adresse) + l('Vendeur', c.vendeur) + '</div>';
     return '<div class="ct-fields">' +
