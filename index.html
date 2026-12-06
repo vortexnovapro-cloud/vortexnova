@@ -3634,7 +3634,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-02-r423';
+const APP_VERSION = '2026-12-06-r424';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -9569,6 +9569,13 @@ window.addEventListener('message', async e => {
           dureeSec, appelSec, netSec: Math.max(0, dureeSec - appelSec), raison: String(x.raison || '').slice(0, 20), compte: false });
       });
       await saveAbsencesPC(currentAgent, jour, copie);
+      // r424 — « pour de vrai » : les nouvelles absences (délai de réponse dépassé) sont comptées tout de suite ; « à blanc » : le bouton « Compter » reste manuel.
+      if(e.data.pcVrai === true){
+        for(const x of nouvelles){
+          const f = copie.find(y => y.id === String(x.id));
+          if(f && f.netSec > 0 && !f.compte) await basculerAbsencePC(currentAgent, jour, f.id);
+        }
+      }
     } finally { absPcTraitement = false; }
   }catch(x){ console.warn('absences PC', x); }
 });
@@ -9645,11 +9652,16 @@ window.addEventListener('message', async e => {
     try{
       const avant = await getPausesPC(currentAgent, jour);
       const copie = avant.map(x => ({ ...x }));
-      e.data.pausesPC.liste.forEach(x => {
-        if(!x || !/^\d{2}:\d{2}$/.test(String(x.h))) return;
-        const bonus = Math.max(0, Math.floor(Number(x.bonus) || 0));
-        const f = { h: String(x.h), d: Math.floor(Number(x.d) || 0), rep: String(x.rep || '').slice(0, 20), bonus,
-          bonusPerduMin: Math.max(0, Math.floor(Number(x.bonusPerdu) || 0)) };
+      // r424 — Le CRM ne croit pas le bonus annoncé par le PC : il le plafonne à SON bonus du jour (celui qu'il a calculé lui-même et envoyé au PC),
+      // puis juge le dépassement à partir de l'heure RÉELLE de départ : durée réelle − (pause prévue + bonus vérifié).
+      const bonusCrm = window.__pauseBonusMin, verifie = bonusCrm != null;
+      let reste = verifie ? Math.max(0, Math.floor(Number(bonusCrm) || 0)) : Infinity;
+      const triee = e.data.pausesPC.liste.filter(x => x && /^\d{2}:\d{2}$/.test(String(x.h))).sort((p1, p2) => String(p1.h).localeCompare(String(p2.h)));
+      triee.forEach(x => {
+        const annonce = Math.max(0, Math.floor(Number(x.bonus) || 0));
+        const bonus = Math.min(annonce, reste); if(verifie) reste -= bonus;
+        const f = { h: String(x.h), d: Math.floor(Number(x.d) || 0), rep: String(x.rep || '').slice(0, 20), bonus, bonusVerifie: verifie,
+          bonusAnnonce: annonce > bonus ? annonce : 0, bonusPerduMin: Math.max(0, Math.floor(Number(x.bonusPerdu) || 0)) };
         if(Number(x.debut) > 0){
           f.debut = heureIlYA(Date.now() - Number(x.debut));
           f.limite = heureIlYA(Date.now() - (Number(x.debut) + (f.d + bonus) * 60000));
@@ -9657,8 +9669,8 @@ window.addEventListener('message', async e => {
         if(Number(x.fin) > 0 && Number(x.debut) > 0){
           f.fin = heureIlYA(Date.now() - Number(x.fin));
           f.dureeSec = Math.round((Number(x.fin) - Number(x.debut)) / 1000);
-          f.depassSec = Math.round(Math.max(0, Number(x.depass) || 0) / 1000);
-          f.perduSec = Math.round(Math.max(0, Number(x.perdu) || 0) / 1000);
+          f.depassSec = Math.max(0, f.dureeSec - (f.d + bonus) * 60);
+          f.perduSec = Math.max(0, (f.d + bonus) * 60 - f.dureeSec);
         }
         const i = copie.findIndex(y => y.h === f.h);
         if(i >= 0){ const compte = !!copie[i].compte; copie[i] = { ...copie[i], ...f, compte }; }
@@ -9666,6 +9678,13 @@ window.addEventListener('message', async e => {
       });
       copie.sort((a, b) => a.h.localeCompare(b.h));
       if(JSON.stringify(copie) !== JSON.stringify(avant)) await savePausesPC(currentAgent, jour, copie);
+      // r424 — Mode « pour de vrai » (interrupteur de la page de contrôle du PC) : le dépassement vérifié est compté tout seul. En mode « à blanc »,
+      // rien n'est compté sans le bouton « Compter » (comme avant).
+      if(e.data.pausesPC.vrai === true){
+        for(const x of copie){
+          if(x.fin && x.bonusVerifie && !estDej(x)) await basculerPausePC(currentAgent, jour, x.h, x.depassSec > 0);
+        }
+      }
     } finally { pausePcTraitement = false; }
   }catch(x){ console.warn('pauses PC', x); }
 });
@@ -9674,19 +9693,38 @@ function ajouterSecHms(hms, sec){
   const t = Math.max(0, (h * 3600 + m * 60 + (s || 0) + sec));
   return String(Math.floor(t / 3600) % 24).padStart(2,'0') + ':' + String(Math.floor(t / 60) % 60).padStart(2,'0') + ':' + String(t % 60).padStart(2,'0');
 }
-async function basculerPausePC(agent, jour, h){
+// r424 — « C'est le déjeuner » : case cochée à la main sur la ligne d'une pause. Sans case, une pause d'au moins 45 min est considérée comme le déjeuner.
+const estDej = x => !!x && (x.dej === true || (x.dej == null && Number(x.d) >= 45));
+async function basculerDejPC(agent, jour, h, oui){
   const liste = (await getPausesPC(agent, jour)).map(x => ({ ...x }));
   const p = liste.find(x => x.h === h);
-  if(!p || !(p.depassSec > 0) || p.d >= 45) return;
+  if(!p) return;
+  p.dej = !!oui;
+  if(oui && p.compte){
+    const log = await getDayLog(agent, jour);
+    log.events = (log.events || []).filter(ev => ev.absId !== 'pause-' + h);
+    await saveDayLog(agent, jour, log);
+    p.compte = false;
+  }
+  await savePausesPC(agent, jour, liste);
+  renderPausesPcPanel();
+}
+// voulu : undefined = on bascule (bouton) ; true / false = état demandé par le mode « pour de vrai ».
+async function basculerPausePC(agent, jour, h, voulu){
+  const liste = (await getPausesPC(agent, jour)).map(x => ({ ...x }));
+  const p = liste.find(x => x.h === h);
+  if(!p || estDej(p)) return;
+  const veut = voulu === undefined ? !p.compte : !!voulu;
+  if(veut && !(p.depassSec > 0)) return;
+  if(veut === !!p.compte && !(veut && p.compteDepass !== p.depassSec)) return;
   const idc = 'pause-' + h;
   const log = await getDayLog(agent, jour);
-  log.events = (log.events || []).slice();
-  if(!p.compte){
+  log.events = (log.events || []).filter(ev => ev.absId !== idc);
+  if(veut){
     log.events.push({ type: 'auto_out', time: p.limite, absId: idc });
     log.events.push({ type: 'auto_in', time: p.fin, durationSec: p.depassSec, absId: idc });
-    p.compte = true;
+    p.compte = true; p.compteDepass = p.depassSec;
   } else {
-    log.events = log.events.filter(ev => ev.absId !== idc);
     p.compte = false;
   }
   log.events.sort((x, y) => String(x.time).localeCompare(String(y.time)));
@@ -9709,20 +9747,21 @@ async function renderPausesPcPanel(){
   }));
   if(!lignes.length){ el.innerHTML = '<div class="empty" style="padding:14px;">Aucune pause enregistrée par les PC ce jour-là.</div>'; return; }
   lignes.sort((x, y) => x.agent.localeCompare(y.agent) || x.h.localeCompare(y.h));
-  const dep = lignes.filter(x => x.depassSec > 0), totNon = dep.filter(x => !x.compte && x.d < 45).reduce((s, x) => s + x.depassSec, 0);
+  const dep = lignes.filter(x => x.depassSec > 0), totNon = dep.filter(x => !x.compte && !estDej(x)).reduce((s, x) => s + x.depassSec, 0);
   let h = `<div style="font-size:13px; margin-bottom:8px;">${lignes.length} pause(s) · <b>${dep.length}</b> avec dépassement · <b>${fmtDureeSec(totNon)}</b> de dépassement non compté (hors déjeuner)</div>`;
-  h += '<table style="width:100%; border-collapse:collapse; font-size:13px;"><thead><tr style="text-align:left; opacity:.75;"><th>Agent</th><th>Prévue</th><th>Réponse</th><th>Début</th><th>Retour</th><th>Durée</th><th>Dépassement</th><th>Non pris</th><th>Bonus</th><th>Statut</th><th></th></tr></thead><tbody>';
+  h += '<table style="width:100%; border-collapse:collapse; font-size:13px;"><thead><tr style="text-align:left; opacity:.75;"><th>Agent</th><th>Prévue</th><th>Réponse</th><th>Début</th><th>Retour</th><th>Durée</th><th>Dépassement</th><th>Non pris</th><th>Bonus</th><th>Statut</th><th>C\'est le déjeuner</th><th></th></tr></thead><tbody>';
   lignes.forEach(x => {
     const rep = x.rep === 'oui' ? '✅ prise' : x.rep === 'non' ? '🚫 refusée' : x.rep === 'non proposée' ? '⏭️ non proposée' : x.rep === 'trop tard' ? '⌛ trop tard' : escapeHtml(x.rep);
     const enCours = x.debut && !x.fin;
-    const peut = x.depassSec > 0 && x.d < 45;
+    const peut = x.depassSec > 0 && !estDej(x);
     h += `<tr style="border-top:1px solid rgba(255,255,255,0.08);"><td>${escapeHtml(x.agent)}</td><td>${escapeHtml(x.h)} · ${x.d} min</td><td>${rep}</td>`
       + `<td>${x.debut ? escapeHtml(String(x.debut).slice(0,5)) : '—'}</td><td>${x.fin ? escapeHtml(String(x.fin).slice(0,5)) : (enCours ? '<i>en cours</i>' : '—')}</td>`
       + `<td>${x.dureeSec != null ? fmtDureeSec(x.dureeSec) : '—'}</td>`
       + `<td>${x.depassSec > 0 ? '<b style="color:var(--red);">⚠️ ' + fmtDureeSec(x.depassSec) + '</b>' : (x.fin ? '0' : '—')}</td>`
       + `<td>${x.perduSec > 0 ? fmtDureeSec(x.perduSec) : (x.fin ? '0' : '—')}</td>`
-      + `<td>${x.bonus ? '+' + x.bonus + ' min' : ''}${x.bonusPerduMin ? ' (🎁 ' + x.bonusPerduMin + ' perdues)' : ''}</td>`
-      + `<td>${x.depassSec > 0 ? (x.d >= 45 ? '<span class="tag ok">Géré par le déjeuner</span>' : (x.compte ? '<span class="tag late">Compté</span>' : '<span class="tag ok">Non compté</span>')) : ''}</td>`
+      + `<td>${x.bonus ? '+' + x.bonus + ' min' : ''}${x.bonusAnnonce ? ' <span class="tag late" title="Le PC annonçait plus que le bonus vérifié par le CRM">annoncé +' + x.bonusAnnonce + ' : refusé</span>' : ''}${x.bonusVerifie === false ? ' <i title="Bonus pas encore vérifié">?</i>' : ''}${x.bonusPerduMin ? ' (🎁 ' + x.bonusPerduMin + ' perdues)' : ''}</td>`
+      + `<td>${x.depassSec > 0 ? (estDej(x) ? '<span class="tag ok">Géré par le déjeuner</span>' : (x.compte ? '<span class="tag late">Compté</span>' : '<span class="tag ok">Non compté</span>')) : ''}</td>`
+      + `<td><label style="cursor:pointer"><input type="checkbox" ${estDej(x) ? 'checked' : ''} data-ag="${escapeHtml(x.agent)}" data-h="${escapeHtml(x.h)}" onchange="basculerDejPC(this.dataset.ag, document.getElementById('pausePcDate').value, this.dataset.h, this.checked)"> oui</label></td>`
       + `<td>${peut ? `<button type="button" class="action-btn" style="padding:6px 12px; font-size:12.5px;" data-ag="${escapeHtml(x.agent)}" data-h="${escapeHtml(x.h)}" onclick="basculerPausePC(this.dataset.ag, document.getElementById('pausePcDate').value, this.dataset.h)">${x.compte ? 'Ne plus compter' : 'Compter'}</button>` : ''}</td></tr>`;
   });
   el.innerHTML = h + '</tbody></table>';
