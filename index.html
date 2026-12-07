@@ -3646,7 +3646,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-06-r424';
+const APP_VERSION = '2026-12-07-r425';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -5886,6 +5886,29 @@ function renderScheduleHint(){
   try{
     const ph = (config.pausesMode === 'fixes' && window.__pauseHoraires) || [];
     if(ph.length) htmlAgent += '<div class="sd-row" style="margin-top:8px;">' + ph.map(p=>`<div class="sd-chip" style="border-color:rgba(255,215,0,0.45);"><span class="sd-lbl">☕ Pause</span><b>${p.h} · ${p.d} min</b></div>`).join('') + '</div>';
+  }catch(e){}
+  // r425 — Un superviseur voit SON horaire (réglage « Horaires des superviseurs »), pas celui des agents.
+  try{
+    const agSel = document.getElementById('agentSelect');
+    const agNom = agSel ? agSel.value : '';
+    const sp = agNom ? supScheduleFor(todayStr(), agNom) : null;
+    if(sp){
+      let hs = '<div class="sd-title">Horaire officiel — règlement intérieur</div><div class="sd-row">';
+      hs += `<div class="sd-chip"><span class="sd-lbl">Début</span><b>${sp.start}</b></div>`;
+      config.breaks.forEach(b=>{
+        const dej = /d.jeuner|dejeuner|lunch/i.test(b.name) && sp.lunchStart && sp.lunchEnd;
+        hs += `<div class="sd-chip"><span class="sd-lbl">${b.name}</span><b>${dej ? sp.lunchStart : b.start}–${dej ? sp.lunchEnd : b.end}</b></div>`;
+      });
+      hs += `<div class="sd-chip"><span class="sd-lbl">Fin</span><b>${sp.end}</b></div></div>`;
+      const fl = (sp.friStart && sp.friEnd) ? { enabled:true, start:sp.friStart, end:sp.friEnd } : config.fridayLunch;
+      if(fl && fl.enabled){
+        const mins = (toMinutes(fl.end)||0) - (toMinutes(fl.start)||0);
+        const duree = mins > 0 ? (mins % 60 === 0 ? `${mins/60}h` : `${Math.floor(mins/60)}h${String(mins%60).padStart(2,'0')}`) : '';
+        hs += `<div class="sd-row" style="margin-top:8px;"><div class="sd-chip" style="border-color:var(--accent-dim);"><span class="sd-lbl">Vendredi</span><b>Déjeuner ${fl.start}–${fl.end}${duree ? ' ('+duree+')' : ''}</b></div></div>`;
+      }
+      const reste = htmlAgent.indexOf('<div class="sd-row" style="margin-top:8px;"><div class="sd-chip" style="border-color:rgba(255,215,0');
+      htmlAgent = hs + (reste >= 0 ? htmlAgent.slice(reste) : '');
+    }
   }catch(e){}
   el.innerHTML = htmlAgent;
   const elAdmin = document.getElementById('scheduleDetailAdmin');
@@ -8387,6 +8410,7 @@ async function onAgentChange(){
   }
 
   currentAgent = selected;
+  try{ renderScheduleHint(); }catch(e){}   // r425 — l'horaire affiché suit l'agent choisi (superviseur ou non)
   try{ subscribeAssistance(); subscribeAssistPresence(); assistPresenceSync(true); assistRenderButton(); assistRenderPresenceBox(); assistRenderReturnBanner(); }catch(e){}
   resetInactivityTimer();
   refreshAgentButtons();
