@@ -4355,7 +4355,7 @@ function confirmAdminPresenceFromAlert(){
 
 function showAdminInactivityWarning(secondsLeft, level){
   const banner = document.getElementById('adminInactivityWarnBanner');
-  playInactivityBeep(level);
+  // r425 — Plus de bip sonore pour le panneau Admin (bandeau, titre clignotant et notification restent).
   const isTop = level >= 2;
   const title = level === 1 ? 'TOUJOURS LÀ ?'
     : level === 2 ? 'PANNEAU ADMIN — AUCUNE RÉPONSE'
