@@ -2954,7 +2954,7 @@ async function tryDeviceGateAdmin(){
 
         <div class="settings-box">
           <label>🔎 Trouver un contrat</label>
-          <div class="section-sub">Quand tu ne sais ni de quel agent ni de quel mois il vient : un client rappelle avec son numéro, le backoffice conteste une ligne, tu vérifies un retour. Cherche par <b>numéro de contrat, référence, nom du client, téléphone ou email</b> — sur les 24 derniers mois, contrats et retours confondus.</div>
+          <div class="section-sub">Quand tu ne sais ni de quel agent ni de quel mois il vient : un client rappelle avec son numéro, le backoffice conteste une ligne, tu vérifies un retour. Cherche par <b>numéro de contrat, référence, nom du client, téléphone ou email</b> — sur les 24 derniers mois, contrats et retours confondus. Les contrats <b>énergie (ilek et Ohm)</b> sont listés en dessous.</div>
           <div class="admin-toolbar" style="margin-top:12px;">
             <input type="text" id="globalSearchInput" placeholder="Ex : 4944, MILLARD, 0661558634…" style="min-width:320px; flex:1;"
               onkeydown="if(event.key==='Enter')searchContractGlobal()"
@@ -2962,6 +2962,7 @@ async function tryDeviceGateAdmin(){
             <button onclick="searchContractGlobal()" style="padding:10px 18px;border-radius:8px;border:none;background:var(--accent);color:white;font-weight:700;cursor:pointer;">Chercher</button>
           </div>
           <div id="globalSearchResults" style="margin-top:12px;"></div>
+          <div id="globalSearchEnergie" style="margin-top:12px;"></div>
           <button type="button" onclick="chercherContratsMalDates()" title="Retrouve les contrats rangés à une date impossible (ex : 15/09/206 au lieu de 2026) — invisibles dans la paie tant qu'ils ne sont pas corrigés." style="margin-top:10px; padding:8px 14px; border-radius:8px; border:1px solid var(--amber); background:rgba(229,168,61,0.1); color:var(--amber); font-weight:700; font-size:12.5px; cursor:pointer;">🧹 Chercher les contrats mal datés</button>
           <div id="contratsMalDatesPanel" style="margin-top:10px;"></div>
         </div>
@@ -3646,7 +3647,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-08-r427';
+const APP_VERSION = '2026-12-08-r428';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -37080,6 +37081,7 @@ async function searchContractGlobal(){
   const el = document.getElementById('globalSearchResults');
   const raw = document.getElementById('globalSearchInput')?.value || '';
   if(!el) return;
+  if(window.energieRecherche) window.energieRecherche(raw);   // r428 : les contrats ilek et Ohm, affichés en dessous
   const q = billingNormKey(raw);
   if(q.length < 3){
     el.innerHTML = '<div class="empty" style="padding:12px;">Tape au moins 3 caractères : un numéro de contrat, un nom de client, un téléphone ou un email.</div>';
@@ -37119,7 +37121,7 @@ async function searchContractGlobal(){
   });
 
   if(!found.length){
-    el.innerHTML = `<div class="empty" style="padding:12px;">Aucun résultat pour « ${escapeHtml(raw)} » sur les 24 derniers mois.<br><span style="font-size:12px;">Si le contrat est ancien, pense à importer le CSV du mois concerné.</span></div>`;
+    el.innerHTML = `<div class="empty" style="padding:12px;">Aucun contrat assistance pour « ${escapeHtml(raw)} » sur les 24 derniers mois.<br><span style="font-size:12px;">Si le contrat est ancien, pense à importer le CSV du mois concerné.</span></div>`;
     return;
   }
 
@@ -42463,7 +42465,7 @@ async function renderAssistanceHistory(){
         if(f.length) h += f.map(function(d){ return '<span class="ct-flag' + (d.w ? ' warn' : '') + '" style="display:block;margin-top:8px;">' + d.t + '</span>'; }).join('');
         else h += '<div class="bo-ok">✔ Rien à signaler sur ce contrat</div>';
         h += boComparaisonHtml(cur) + boChamps(cur) +
-          (fournisseurDe(cur) === 'ohm' ? '<button type="button" class="ct-btn" style="margin-top:12px;" title="Corriger le numéro de contrat (CT) ou la référence client (CM) sans refaire le contrat" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
+          (produitDe(cur) === 'ilek' ? '<button type="button" class="ct-btn" style="margin-top:12px;" title="Corriger le numéro du contrat sans le refaire" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
           '<div class="ct-field" style="margin-top:16px;"><label>Commentaire (facultatif)</label>' +
           '<div class="bo-chips">' + BO_MOTIFS.map(function(m){ return '<button type="button" class="bo-chip" title="Ajoute ce motif au commentaire (tu peux en cliquer plusieurs ou écrire ton texte)" data-t="' + esc(m) + '" onclick="boChip(\'' + k + '\',this.dataset.t)">+ ' + esc(m) + '</button>'; }).join('') + '</div>' +
           '<textarea id="bo_c_' + k + '" rows="2" placeholder="Ex. : l\'agent n\'a pas demandé la note au client…">' + esc(b.txt || '') + '</textarea>' +
@@ -42519,7 +42521,7 @@ async function renderAssistanceHistory(){
              (aEnvoyer && !x.envoye ? '<button type="button" class="ct-btn ok" onclick="boMarquerEnvoye(\'' + k + '\', true)">✔ Marquer envoyé</button>' : '') +
              (aEnvoyer && x.envoye ? '<button type="button" class="ct-btn" onclick="boMarquerEnvoye(\'' + k + '\', false)">Retirer « envoyé »</button>' : '') +
              (fournisseurDe(x) === 'ohm' && x.statut === 'conforme' ? (x.libere ? '<button type="button" class="ct-btn" title="Le contrat redevient actif (le client est de nouveau protégé)" onclick="boLiberer(\'' + k + '\', false)">🔒 Remettre actif (libéré : ' + esc(x.libere.motif) + ')</button>' : '<button type="button" class="ct-btn nc" title="Contrat Ohm résilié ou impayé : le client pourra être refait chez ilek" onclick="boLiberer(\'' + k + '\', true)">🔓 Marquer résilié / impayé</button>') : '') +
-             (fournisseurDe(x) === 'ohm' && x.statut !== 'refuse' ? '<button type="button" class="ct-btn" title="Corriger le numéro de contrat (CT) ou la référence client (CM) sans refaire le contrat" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
+             (produitDe(x) === 'ilek' && x.statut !== 'refuse' && x.statut !== 'derog_refusee' ? '<button type="button" class="ct-btn" title="Corriger le numéro du contrat sans le refaire" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
              '<button type="button" class="ct-btn" onclick="boRemettre(\'' + k + '\')">↩️ Remettre à vérifier</button></div></div>';
       });
     }
@@ -42649,12 +42651,13 @@ async function renderAssistanceHistory(){
       try{ logAudit(nom, 'Dérogation ' + (autoriser ? 'AUTORISÉE' : 'refusée') + ' : ' + key.split(':').pop(), ''); }catch(e){}
     }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
   };
-  // ───────── r426 — ✏️ Corriger le numéro d'un contrat Ohm (backoffice et admin). Le serveur corrige le tableau Google et prévient la direction.
+  // ───────── r426/r428 — ✏️ Corriger le numéro d'un contrat ilek ou Ohm (backoffice et admin). Le serveur corrige le tableau Google et prévient la direction.
   var corrNet = function(z){ return String(z == null ? '' : z).trim().toUpperCase().replace(/\s+/g, ''); };
-  function corrControler(c, n){
+  function corrControler(c, n, ohm){
     var forme = /^[A-Z0-9][A-Z0-9\-_\/]{3,29}$/;
-    if(!/^CT/.test(n.numero) || !forme.test(n.numero)) return 'Le numéro de contrat doit commencer par CT (exemple : CT123456).';
-    if(!/^CM[A-Z0-9\-_\/]{2,28}$/.test(n.refClient)) return 'La référence client doit commencer par CM (exemple : CM123456).';
+    if(ohm && (!/^CT/.test(n.numero) || !forme.test(n.numero))) return 'Le numéro de contrat doit commencer par CT (exemple : CT123456).';
+    if(!forme.test(n.numero)) return 'Le numéro de contrat doit faire 4 à 30 caractères (lettres, chiffres, tirets).';
+    if(ohm && !/^CM[A-Z0-9\-_\/]{2,28}$/.test(n.refClient)) return 'La référence client doit commencer par CM (exemple : CM123456).';
     if(c.type === 'dual'){
       if(!forme.test(n.numeroGaz)) return 'Le numéro du contrat gaz doit faire 4 à 30 caractères (lettres, chiffres, tirets).';
       if(n.numeroGaz === n.numero) return 'Le numéro gaz doit être différent du numéro électricité.';
@@ -42662,9 +42665,9 @@ async function renderAssistanceHistory(){
     return '';
   }
   function corrFenetre(x){
-    var c = x.champs || {}, dual = c.type === 'dual';
+    var c = x.champs || {}, dual = c.type === 'dual', ohm = fournisseurDe(x) === 'ohm';
     // Cas courant : le CM a été tapé à la place du CT → on le range dans la bonne case.
-    var inverse = /^CM/.test(corrNet(c.numero)) && !c.refClient;
+    var inverse = ohm && /^CM/.test(corrNet(c.numero)) && !c.refClient;
     var champ = function(id, libelle, valeur, exemple){
       return '<label style="display:block;text-align:left;font-size:13px;margin:6px 0 0;">' + esc(libelle) + '</label>' +
              '<input class="ui-input" id="' + id + '" type="text" autocomplete="off" placeholder="' + esc(exemple) + '" value="' + esc(valeur || '') + '">';
@@ -42674,17 +42677,17 @@ async function renderAssistanceHistory(){
       var fond = document.createElement('div'); fond.id = 'uiModalFond';
       fond.innerHTML = '<div class="ui-modal info" role="dialog" aria-modal="true"><div class="ui-ico">✏️</div><h3>Corriger le numéro</h3>' +
         '<p class="ui-texte">Client : ' + esc(nomChamps(c)) + ' · agent : ' + esc(x.agent) + '</p>' +
-        champ('corr_num', 'Numéro de contrat (CT)', inverse ? '' : c.numero, 'CT123456') +
+        champ('corr_num', ohm ? 'Numéro de contrat (CT)' : (dual ? 'Numéro de contrat électricité' : 'Numéro de contrat'), inverse ? '' : c.numero, ohm ? 'CT123456' : '') +
         (dual ? champ('corr_gaz', 'Numéro de contrat gaz', c.numeroGaz, '') : '') +
-        champ('corr_ref', 'Référence client (CM)', inverse ? corrNet(c.numero) : c.refClient, 'CM123456') +
+        (ohm ? champ('corr_ref', 'Référence client (CM)', inverse ? corrNet(c.numero) : c.refClient, 'CM123456') : '') +
         '<div id="corr_err" style="color:var(--red);font-size:13px;"></div>' +
         '<div class="ui-actions"><button type="button" class="ui-non">Annuler</button><button type="button" class="ui-oui">Enregistrer</button></div></div>';
       document.body.appendChild(fond);
       var val = function(id){ var el = fond.querySelector('#' + id); return el ? corrNet(el.value) : ''; };
       function fermer(v){ document.removeEventListener('keydown', clavier, true); fond.remove(); resolve(v); }
       function valider(){
-        var n = { numero: val('corr_num'), numeroGaz: dual ? val('corr_gaz') : (c.numeroGaz || ''), refClient: val('corr_ref') };
-        var e = corrControler(c, n);
+        var n = { numero: val('corr_num'), numeroGaz: dual ? val('corr_gaz') : (c.numeroGaz || ''), refClient: ohm ? val('corr_ref') : (c.refClient || '') };
+        var e = corrControler(c, n, ohm);
         if(e){ fond.querySelector('#corr_err').textContent = e; return; }
         fermer(n);
       }
@@ -42701,31 +42704,85 @@ async function renderAssistanceHistory(){
   }
   window.boCorrigerNumero = async function(key){
     var x = boTous.filter(function(y){ return y._key === key; })[0];
-    if(!boAgent || !x || !x.champs || fournisseurDe(x) !== 'ohm') return;
+    if(!boAgent || !x) return;
+    await corrAppliquer(key, x, boAgent, (typeof isAdminPanelOpen === 'function') && isAdminPanelOpen());
+  };
+  async function corrAppliquer(key, x, par, parAdmin){
+    if(!x || !x.champs || produitDe(x) !== 'ilek') return false;
+    var four = fournisseurDe(x), ohm = four === 'ohm', nomF = ohm ? 'Ohm' : 'ilek';
     var c = x.champs, n = await corrFenetre(x);
-    if(!n) return;
+    if(!n) return false;
     var avant = { numero: c.numero || '', numeroGaz: c.numeroGaz || '', refClient: c.refClient || '' };
-    if(n.numero === avant.numero && n.numeroGaz === avant.numeroGaz && n.refClient === avant.refClient){ toast('Rien à changer.', 'ok'); return; }
+    if(n.numero === avant.numero && n.numeroGaz === avant.numeroGaz && n.refClient === avant.refClient){ toast('Rien à changer.', 'ok'); return false; }
     try{
       var nouveaux = [n.numero, c.type === 'dual' ? n.numeroGaz : ''].filter(Boolean), deja = null;
       (await rangePrefix(CT_PREFIX).get()).forEach(function(doc){
         var v = lire(doc);
-        if(!v || doc.id === key || !v.champs || v.statut === 'refuse' || v.statut === 'derog_refusee' || fournisseurDe(v) !== 'ohm') return;
+        if(!v || doc.id === key || !v.champs || v.statut === 'refuse' || v.statut === 'derog_refusee' || fournisseurDe(v) !== four) return;
         if([v.champs.numero, v.champs.numeroGaz].some(function(z){ return z && nouveaux.indexOf(corrNet(z)) >= 0; })) deja = v;
       });
-      if(deja && !(await uiConfirm({ titre:'Ce numéro existe déjà', icone:'⚠️', ton:'warn', texte:'Un autre contrat Ohm porte ce numéro.',
-          details:[['Client', nomChamps(deja.champs)], ['Agent', deja.agent]], oui:'Enregistrer quand même', non:'Annuler' }))) return;
-      var parAdmin = (typeof isAdminPanelOpen === 'function') && isAdminPanelOpen(), le = new Date().toISOString();
+      if(deja && !(await uiConfirm({ titre:'Ce numéro existe déjà', icone:'⚠️', ton:'warn', texte:'Un autre contrat ' + nomF + ' porte ce numéro.',
+          details:[['Client', nomChamps(deja.champs)], ['Agent', deja.agent]], oui:'Enregistrer quand même', non:'Annuler' }))) return false;
+      if(!ohm){
+        // Les retours ilek sont reliés au contrat par son numéro : on prévient avant de casser ce lien (le retour lui-même n'est pas modifié).
+        ilekMem.ret = null; ilekMem.retT = 0;
+        var anciens = [avant.numero !== n.numero ? avant.numero : '', c.type === 'dual' && avant.numeroGaz !== n.numeroGaz ? avant.numeroGaz : ''].map(corrNet).filter(Boolean);
+        var retour = (await ilekRetoursLire()).rows.filter(function(r){ return anciens.indexOf(corrNet(r.numero)) >= 0; })[0];
+        if(retour && !(await uiConfirm({ titre:'Un retour porte l\'ancien numéro', icone:'⚠️', ton:'warn', texte:'Un retour est enregistré sur ce contrat avec l\'ancien numéro. Il n\'est pas modifié : il ne sera plus relié au contrat.',
+            details:[['Ancien numéro', retour.numero], ['Mois du retour', retour.mois]], oui:'Corriger quand même', non:'Annuler' }))) return false;
+      }
+      var le = new Date().toISOString();
       await boModifier(key, function(v){
-        if((v.champs.numero || '') !== avant.numero || (v.champs.refClient || '') !== avant.refClient) throw new Error('Ce contrat vient d\'être modifié par quelqu\'un d\'autre.');
+        if((v.champs.numero || '') !== avant.numero || (v.champs.numeroGaz || '') !== avant.numeroGaz || (v.champs.refClient || '') !== avant.refClient) throw new Error('Ce contrat vient d\'être modifié par quelqu\'un d\'autre.');
         v.champs = Object.assign({}, v.champs, n);
         v.message = construireMessage(v.champs);
-        v.correctionNumero = { id: 'C' + Date.now().toString(36), le: le, par: boAgent, parAdmin: parAdmin, avant: avant, apres: n };
+        v.correctionNumero = { id: 'C' + Date.now().toString(36), le: le, par: par, parAdmin: parAdmin, avant: avant, apres: n };
         v.corrections = (v.corrections || []).concat([v.correctionNumero]).slice(-10);
       });
-      try{ logAudit(parAdmin ? 'Admin' : boAgent, 'Numéro de contrat Ohm corrigé', nomChamps(c) + ' (agent ' + x.agent + ') : numéro ' + (avant.numero || '—') + ' → ' + n.numero + ' · référence client ' + (avant.refClient || '—') + ' → ' + n.refClient); }catch(e){}
+      ilekMem.tous = null; ilekMem.par = {};
+      try{ logAudit(parAdmin ? 'Admin' : par, 'Numéro de contrat ' + nomF + ' corrigé', nomChamps(c) + ' (agent ' + x.agent + ') : numéro ' + (avant.numero || '—') + ' → ' + n.numero + (c.type === 'dual' ? ' · gaz ' + (avant.numeroGaz || '—') + ' → ' + n.numeroGaz : '') + (ohm ? ' · référence client ' + (avant.refClient || '—') + ' → ' + n.refClient : '')); }catch(e){}
       toast('✅ Numéro corrigé.' + (x.envoye ? ' Le message déjà parti sur Telegram garde l\'ancien numéro.' : ''), 'ok');
-    }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
+      return true;
+    }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); return false; }
+  }
+  // ───────── r428 — Admin → « Trouver un contrat » : les contrats énergie (ilek et Ohm) sous les contrats assistance
+  var enerTour = 0;
+  window.energieRecherche = async function(raw){
+    var el = document.getElementById('globalSearchEnergie'); if(!el) return;
+    var q = billingNormKey(raw), tour = ++enerTour;
+    if(q.length < 3){ el.innerHTML = ''; return; }
+    el.innerHTML = '<div class="empty" style="padding:12px;">⏳ Recherche dans les contrats énergie…</div>';
+    var tous;
+    try{ tous = await ilekContratsTous(); }
+    catch(e){ if(tour === enerTour) el.innerHTML = '<div class="empty" style="padding:12px;">⚠️ Contrats énergie non lus : ' + esc(e && e.message ? e.message : e) + '. Relance la recherche.</div>'; return; }
+    if(tour !== enerTour) return;
+    var trouves = tous.filter(function(x){
+      var c = x.champs || {};
+      return [c.numero, c.numeroGaz, c.refClient, (c.nom || '') + ' ' + (c.prenom || ''), (c.prenom || '') + ' ' + (c.nom || ''), c.telephone, c.email, x.agent]
+        .some(function(t){ return billingNormKey(t).indexOf(q) >= 0; });
+    }).sort(function(a, b){ return String((b.champs || {}).date || '').localeCompare(String((a.champs || {}).date || '')); });
+    var h = '<div style="font-weight:800;font-size:14px;">⚡ Énergie (ilek et Ohm) : ' + (trouves.length ? trouves.length + ' résultat' + (trouves.length > 1 ? 's' : '') : 'aucun contrat') + '</div>';
+    trouves.slice(0, 40).forEach(function(x){
+      var c = x.champs || {}, st = STATUTS[x.statut], dual = c.type === 'dual';
+      h += '<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;">' +
+        '<div>' + pillProduit(x) + ' <b>' + esc(nomChamps(c) || '—') + '</b> · agent ' + esc(x.agent || '?') + '</div>' +
+        '<div style="margin-top:4px;">N° ' + esc(c.numero || '—') + (dual ? ' · gaz ' + esc(c.numeroGaz || '—') : '') + (c.refClient ? ' · réf. client ' + esc(c.refClient) : '') + '</div>' +
+        '<div style="margin-top:4px;color:var(--muted);">' + esc(TYPES_ILEK[c.type] || c.type || '') + ' · ' + esc(frOuBrut(c.date)) + ' · ' + esc(st ? st.label : (x.statut || '?')) + '</div>' +
+        (x.statut !== 'refuse' && x.statut !== 'derog_refusee' ? '<button type="button" class="ct-btn" style="margin-top:8px;" data-k="' + esc(x._key) + '" onclick="energieCorrigerNumero(this.getAttribute(\'data-k\'))">✏️ Corriger le numéro</button>' : '') +
+        '</div>';
+    });
+    if(trouves.length > 40) h += '<div style="margin-top:8px;font-size:12.5px;color:var(--muted);">… et ' + (trouves.length - 40) + ' autres. Affine ta recherche.</div>';
+    el.innerHTML = h;
+  };
+  window.energieCorrigerNumero = async function(key){
+    if(typeof isAdminPanelOpen !== 'function' || !isAdminPanelOpen()) return;
+    var x = null;
+    try{ var s = await db.collection(collectionDeCle(key)).doc(key).get(); if(s.exists){ x = JSON.parse(s.data().value); x._key = key; } }
+    catch(e){ toast('⚠️ Lecture impossible : ' + (e && e.message ? e.message : e), 'warn'); return; }
+    if(!x){ toast('⚠️ Ce contrat n\'existe plus.', 'warn'); return; }
+    if(await corrAppliquer(key, x, 'Admin', true)){
+      var i = document.getElementById('globalSearchInput'); window.energieRecherche(i ? i.value : '');
+    }
   };
   window.boRemettre = async function(key){
     var cible = boTous.filter(function(x){ return x._key === key; })[0], cc = (cible && cible.champs) || {};
