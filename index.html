@@ -3648,7 +3648,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-08-r429';
+const APP_VERSION = '2026-12-08-r430';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -45689,7 +45689,7 @@ async function forcerAffichage(id){
 // Les rappels Telegram (30/15/5 min avant) sont envoyés par le serveur (fonction « rappelsRdv »).
 (function(){
   var COLL = 'vortexnova_rdv';
-  var S = { agent:null, tous:false, liste:[], unsub:null, vue:'sem', zone:'fr', edition:null, erreur:'', f:{ q:'', agent:'', etat:'', periode:'', du:'', au:'', contrat:'' }, coche:{}, max:100, cleFiltres:'' };
+  var S = { agent:null, tous:false, liste:[], unsub:null, vue:'sem', zone:'fr', edition:null, erreur:'', f:{ q:'', agent:'', etat:'', periode:'', du:'', au:'', contrat:'' }, coche:{}, max:100, cleFiltres:'', tri:'rdv', ordre:'desc', ouvert:{} };
   var B = { agent:null, liste:[], unsub:null, prevenus:{} };          // abonnement de fond (pastille, rappel du matin) pour l'agent pointé
   var ENERGIE = { t:0, noms:null };
 
@@ -45850,7 +45850,8 @@ async function forcerAffichage(id){
     document.getElementById('rdvEmpty').style.display = (S.agent || S.tous) ? 'none' : 'block';
     document.getElementById('rdvTitre').textContent = S.tous ? 'Tous les agents' : 'Mon agenda';
     S.edition = null; var f = document.getElementById('rdvForm'); if(f) f.style.display = 'none';
-    viderFiltres(); S.coche = {};
+    viderFiltres(); S.coche = {}; S.ouvert = {};
+    S.vue = (S.tous || estSuperviseur()) ? (S.tous ? 'tous' : 'sem') : 'sem';
     abonner(); rendre();
   };
 
@@ -45920,7 +45921,7 @@ async function forcerAffichage(id){
     bandeau += blocContrat(r);
     return '<div class="' + cls + '">' +
       '<div class="rdv-h"><b>' + ma + '</b><span>Maroc · ' + fr + ' France</span><span style="display:block;margin-top:3px;font-weight:700;color:var(--text);">' + dateLib + '</span></div>' +
-      '<div><div class="rdv-nom">' + (S.tous ? '<input type="checkbox" style="width:auto;margin-right:8px;vertical-align:middle;"' + (S.coche[r.id] ? ' checked' : '') + ' onchange="rdvCocher(\'' + r.id + '\',this.checked)">' : '') + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🔵 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
+      '<div><div class="rdv-nom">' + (S.tous && !S.sansCase ? '<input type="checkbox" style="width:auto;margin-right:8px;vertical-align:middle;"' + (S.coche[r.id] ? ' checked' : '') + ' onchange="rdvCocher(\'' + r.id + '\',this.checked)">' : '') + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🔵 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
         (r.tel ? '<div class="rdv-tel"><a href="tel:' + E(String(r.tel).replace(/[^0-9+]/g, '')) + '">📞 ' + E(r.tel) + '</a></div>' : '') +
         '<div class="rdv-meta">' + ((S.tous || (S.agent && r.agent !== S.agent)) ? '👤 Pour ' + E(r.agent) + (r.creePar && r.creePar !== r.agent ? ' (pris par ' + E(r.creePar) + ')' : '') + ' · ' : (r.creePar && r.creePar !== r.agent ? 'Pris par ' + E(r.creePar) + ' · ' : '')) + (r.duree || 15) + ' min' + (r.note ? ' · 📝 ' + E(r.note) : '') + (priseLe ? ' · ' + priseLe : '') + '</div>' + (histo ? '<div class="rdv-meta" style="margin-top:3px;">' + histo + '</div>' : '') + bandeau + '</div>' +
       '<div class="rdv-acts">' + acts + '</div></div>';
@@ -45928,10 +45929,13 @@ async function forcerAffichage(id){
   function rendre(){
     var seg = document.getElementById('rdvSeg'), box = document.getElementById('rdvListe');
     if(!seg || !box) return;
-    seg.innerHTML = [['auj', "Aujourd'hui"], ['sem', '7 jours'], ['tout', 'À venir'], ['passe', 'Passés']].map(function(v){ return '<button class="' + (S.vue === v[0] ? 'on' : '') + '" onclick="rdvVue(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('');
+    var gestion = S.tous || estSuperviseur();
+    if(!gestion && S.vue === 'tous') S.vue = 'sem';
+    seg.innerHTML = (gestion ? [['tous', 'Tous']] : []).concat([['auj', "Aujourd'hui"], ['sem', '7 jours'], ['tout', 'À venir'], ['passe', 'Passés']]).map(function(v){ return '<button class="' + (S.vue === v[0] && !(gestion && filtreActif()) ? 'on' : '') + '" onclick="rdvVue(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('');
     if(S.erreur){ box.innerHTML = '<div class="rdv-vide" style="color:#e55a5a;">⚠️ ' + E(S.erreur) + '</div>'; return; }
     rendreFiltres();
     if(S.tous || estSuperviseur()) chargerContrats();
+    if(gestion){ box.innerHTML = rendreLignes(); return; }
     if(filtreActif()){ box.innerHTML = rendreHistorique(); return; }
     var now = Date.now(), auj = jourDe(now, 'ma');
     var tri = S.liste.slice().sort(function(a, b){ return new Date(a.debut) - new Date(b.debut); });
@@ -46279,11 +46283,11 @@ async function forcerAffichage(id){
     return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;">' +
       '<button class="rdv-btn rdv-btn-main" onclick="rdvBriefing()">📋 Briefing</button>' +
       '<button class="rdv-btn rdv-btn-main" onclick="rdvConfier()">📤 Confier au superviseur</button>' +
-      (filtreActif() ? '<button class="rdv-btn" onclick="rdvToutCocher()">☑️ Tout cocher</button>' : '') +
+      '<button class="rdv-btn" onclick="rdvToutCocher()">☑️ Tout cocher</button>' +
       (n ? '<b>' + n + ' coché(s)</b><button class="rdv-btn" onclick="rdvDecocher()">Décocher</button>' : '') + '</div>';
   }
   window.rdvCocher = function(id, v){ if(v) S.coche[id] = true; else delete S.coche[id]; rendre(); };
-  window.rdvToutCocher = function(){ filtrer().forEach(function(r){ S.coche[r.id] = true; }); rendre(); };
+  window.rdvToutCocher = function(){ listeAffichee().forEach(function(r){ S.coche[r.id] = true; }); rendre(); };
   window.rdvDecocher = function(){ S.coche = {}; rendre(); };
   function confierCoches(sups){
     var parId = {}; S.liste.forEach(function(r){ parId[r.id] = r; });
@@ -46358,6 +46362,105 @@ async function forcerAffichage(id){
       try{ await navigator.clipboard.writeText(z.value); toast('📋 Briefing copié'); }
       catch(e){ z.select(); try{ document.execCommand('copy'); toast('📋 Briefing copié'); }catch(e2){ toast('Sélectionne le texte puis Ctrl+C.', 'warn'); } }
     };
+  };
+
+  // ═════════ r430 — vue « Tous les agents » et superviseur : une ligne par rendez-vous, tri au choix ═════════
+  function ouvertOuAttente(r){ return r.statut === 'a_faire' || r.statut === 'a_decider' || !!(S.agent && r.sup === S.agent && r.supAttente); }
+  function vueListe(){
+    var now = Date.now(), auj = jourDe(now, 'ma');
+    if(S.vue === 'tous') return S.liste.slice();
+    return S.liste.filter(function(r){
+      var t = new Date(r.debut).getTime(), j = jourDe(t, 'ma');
+      if(S.vue === 'passe') return (r.statut !== 'a_faire' && r.statut !== 'a_decider') || t < now - 5*60000;
+      if(!ouvertOuAttente(r)) return false;
+      if(S.vue === 'tout' || r.statut !== 'a_faire') return true;
+      return j <= (S.vue === 'auj' ? auj : plusJours(auj, 6));          // les retards restent affichés
+    });
+  }
+  function listeAffichee(){ return filtreActif() ? filtrer() : vueListe(); }
+  // La toute première prise du rendez-vous : on remonte les relances jusqu'à l'origine.
+  function premierePrise(r, parId){ var g = 0; while(r.parent && parId[r.parent] && g++ < 30) r = parId[r.parent]; return r.creeLe || r.debut; }
+  function titreJour(j){
+    var auj = jourDe(Date.now(), 'ma'), lib = libJour(j) + (j.slice(0, 4) !== auj.slice(0, 4) ? ' ' + j.slice(0, 4) : '');
+    var avant = j === auj ? "Aujourd'hui · " : j === plusJours(auj, 1) ? 'Demain · ' : j === plusJours(auj, -1) ? 'Hier · ' : '';
+    return avant + lib;
+  }
+  function etiquette(txt, coul){ return '<span style="white-space:nowrap;font-size:12.5px;font-weight:700;color:' + coul + ';">' + txt + '</span>'; }
+  function ligne(r, parId){
+    var t = new Date(r.debut).getTime(), tp = new Date(premierePrise(r, parId)).getTime(), ouvert = !!S.ouvert[r.id];
+    var court = function(ms){ return isNaN(ms) ? '?' : dateFr(jourDe(ms, 'ma')); };
+    var etat;
+    if(S.agent && r.sup === S.agent && r.supAttente && r.statut !== 'a_faire') etat = etiquette('📞 À rappeler', '#e5a83d');
+    else if(r.statut === 'a_faire') etat = t < Date.now() - 5*60000 ? etiquette('⏳ En retard', '#e55a5a') : etiquette('📞 À faire', '#3d8bfd');
+    else etat = { fait: etiquette('✔️ Fait', '#34b774'), injoignable: etiquette('📵 Injoignable', '#e5a83d'), annule: etiquette('🚫 Annulé', 'var(--muted)'), a_decider: etiquette('⚠️ À décider', '#e5a83d') }[r.statut] || '';
+    var res = dernierResultat(r), contrat = '';
+    if(S.tous || r.sup === S.agent){
+      var x = croiser(r);
+      contrat = !x ? etiquette('⏳', 'var(--muted)') : { signe: etiquette('✅ Signé', '#34b774'), refuse: etiquette('🖊️ Pas valide', '#e55a5a'), doute: etiquette('❓ Pas sûr', '#e5a83d'), aucun: etiquette('❌ Aucun contrat', 'var(--muted)') }[x.cat];
+    }
+    var h = '<div data-ligne="' + r.id + '" onclick="rdvOuvrirLigne(\'' + r.id + '\')" style="display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;cursor:pointer;padding:9px 12px;margin-top:6px;border:1px solid var(--border);border-radius:10px;font-size:13.5px;">' +
+      (S.tous ? '<input type="checkbox" style="width:auto;margin:0;"' + (S.coche[r.id] ? ' checked' : '') + ' onclick="event.stopPropagation()" onchange="rdvCocher(\'' + r.id + '\',this.checked)">' : '') +
+      '<b style="white-space:nowrap;">' + court(t) + ' ' + hhmmDe(t, 'ma') + '</b>' +
+      '<b style="flex:1;min-width:130px;">' + E(r.contact || 'Client') + '</b>' +
+      '<span style="white-space:nowrap;">👤 ' + E(r.agent) + '</span>' +
+      '<span style="white-space:nowrap;color:var(--muted);">pris le ' + court(tp) + '</span>' +
+      etat + (res ? etiquette('👔 ' + SUP_RES[res], 'var(--text)') : '') + contrat +
+      ((r.supHisto || []).some(function(c){ return c.note; }) ? '<span title="Commentaire du superviseur">💬</span>' : '') +
+      '<span style="color:var(--muted);">' + (ouvert ? '▾' : '▸') + '</span></div>';
+    if(ouvert){ S.sansCase = true; h += '<div style="margin:4px 0 10px;">' + carte(r) + '</div>'; S.sansCase = false; }
+    return h;
+  }
+  // Résumé par agent : chaque client compté une seule fois.
+  function resumeAgents(){
+    var par = {}, now = Date.now();
+    S.liste.forEach(function(r){
+      if(!dansPeriode(r, S.f.periode)) return;
+      var a = par[r.agent] || (par[r.agent] = { clients:{}, retard:{}, signe:{} }), k = tel9(r.tel) || norm(r.contact) || r.id;
+      a.clients[k] = 1;
+      if(r.statut === 'a_faire' && new Date(r.debut).getTime() < now - 5*60000) a.retard[k] = 1;
+      var x = croiser(r); if(x && x.cat === 'signe') a.signe[k] = 1;
+    });
+    var nb = function(o){ return Object.keys(o).length; };
+    var boite = function(nom, contenu, choisi){ return '<button type="button" class="rdv-btn" data-a="' + E(nom) + '" onclick="rdvAgentResume(this.getAttribute(\'data-a\'))" style="text-align:left;white-space:normal;padding:9px 12px;line-height:1.5;' + (choisi ? 'border:2px solid #3d8bfd;' : '') + '">' + contenu + '</button>'; };
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-bottom:12px;">' +
+      boite('', '<b>Tous les agents</b><br><span style="color:var(--muted);">' + (S.f.periode && S.f.periode !== 'tout' ? 'période choisie' : 'depuis le début') + '</span>', !S.f.agent) +
+      Object.keys(par).sort().map(function(n){ var a = par[n];
+        return boite(n, '<b>' + E(n) + '</b><br>' + nb(a.clients) + ' client(s)<br><span style="color:#e55a5a;">' + nb(a.retard) + ' en retard</span><br><span style="color:#34b774;">' + (CT.pret ? nb(a.signe) : '…') + ' signé(s)</span>', S.f.agent === n);
+      }).join('') + '</div>';
+  }
+  function barreTri(){
+    var b = function(cle, v, lib){ return '<button type="button" class="rdv-btn' + (S[cle] === v ? ' rdv-btn-main' : '') + '" onclick="rdvTrier(\'' + cle + '\',\'' + v + '\')">' + lib + '</button>'; };
+    return '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px;"><span>Ranger par</span>' + b('tri', 'rdv', '📞 Date du rendez-vous') + b('tri', 'prise', '✍️ Date de prise') + b('tri', 'agent', '👤 Agent') + '</div>' +
+      '<div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:10px;"><span>Ordre</span>' + b('ordre', 'desc', '⬇️ Récents d\'abord') + b('ordre', 'asc', '⬆️ Anciens d\'abord') + '</div>';
+  }
+  function rendreLignes(){
+    var parId = {}; S.liste.forEach(function(r){ parId[r.id] = r; });
+    var sens = S.ordre === 'asc' ? 1 : -1;
+    var date = function(r){ var t = new Date(S.tri === 'prise' ? premierePrise(r, parId) : r.debut).getTime(); return isNaN(t) ? 0 : t; };
+    var l = listeAffichee().sort(function(a, b){
+      if(S.tri === 'agent' && a.agent !== b.agent) return String(a.agent).localeCompare(String(b.agent));
+      return sens * (date(a) - date(b));
+    });
+    var groupe = function(r){ return S.tri === 'agent' ? r.agent : jourDe(date(r), 'ma'); };
+    var nb = {}; l.forEach(function(r){ var g = groupe(r); nb[g] = (nb[g] || 0) + 1; });
+    var h = (S.tous ? resumeAgents() : '') + barreTri() + (S.tous ? barreActions() : '');
+    h += '<div style="font-weight:800;">📊 ' + l.length + ' rendez-vous' + (filtreActif() ? ' <button type="button" class="rdv-btn" onclick="rdvEffacer()">✖ Effacer la recherche</button>' : '') + '</div>';
+    var courant = null;
+    l.slice(0, S.max).forEach(function(r){
+      var g = groupe(r);
+      if(g !== courant){ courant = g; h += '<div class="rdv-jour">' + (S.tri === 'agent' ? '👤 ' + E(g) : (S.tri === 'prise' ? 'Pris : ' : '') + titreJour(g)) + ' <small>' + nb[g] + '</small></div>'; }
+      h += ligne(r, parId);
+    });
+    if(!l.length) h += '<div class="rdv-vide">Aucun rendez-vous ici.</div>';
+    if(l.length > S.max) h += '<div style="margin-top:10px;"><button type="button" class="rdv-btn" onclick="rdvPlus()">Afficher plus (' + (l.length - S.max) + ' restants)</button></div>';
+    return h;
+  }
+  window.rdvTrier = function(cle, v){ S[cle] = v; S.max = 100; rendre(); };
+  window.rdvOuvrirLigne = function(id){ if(S.ouvert[id]) delete S.ouvert[id]; else S.ouvert[id] = true; rendre(); };
+  window.rdvAgentResume = function(nom){
+    S.f.agent = (S.f.agent === nom) ? '' : nom;
+    if(!S.f.agent) S.vue = 'tous';
+    S.max = 100; S.cleFiltres = ''; rendre();
   };
 
   // ───────── fond : pastille sur l'onglet, rappel du matin, alerte à 5 minutes ─────────
