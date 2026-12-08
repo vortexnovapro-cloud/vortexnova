@@ -1754,6 +1754,7 @@ async function tryDeviceGateAdmin(){
         </div>
         <div id="rdvForm" class="rdv-form" style="display:none;"></div>
         <div class="rdv-seg" id="rdvSeg"></div>
+        <div id="rdvFiltres"></div>
         <div id="rdvListe"></div>
       </div>
       <div id="rdvEmpty" class="empty" style="margin-top:30px;">Sélectionne ton nom pour voir ton agenda.</div>
@@ -3647,7 +3648,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-08-r428';
+const APP_VERSION = '2026-12-08-r429';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -42745,6 +42746,14 @@ async function renderAssistanceHistory(){
       return true;
     }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); return false; }
   }
+  // r429 — contrats ilek et Ohm, pour les croiser avec les rendez-vous
+  window.ilekContratsPourRdv = async function(){
+    return (await ilekContratsTous()).map(function(x){
+      var c = x.champs || {}, st = STATUTS[x.statut];
+      return { key: x._key, agent: x.agent || '', statut: x.statut || '', statutLib: st ? st.label : (x.statut || '?'), four: fournisseurDe(x) === 'ohm' ? 'Ohm' : 'ilek',
+               nom: c.nom || '', prenom: c.prenom || '', tel: c.telephone || '', num: c.numero || '', ref: c.refClient || '', date: c.date || '' };
+    });
+  };
   // ───────── r428 — Admin → « Trouver un contrat » : les contrats énergie (ilek et Ohm) sous les contrats assistance
   var enerTour = 0;
   window.energieRecherche = async function(raw){
@@ -45680,7 +45689,7 @@ async function forcerAffichage(id){
 // Les rappels Telegram (30/15/5 min avant) sont envoyés par le serveur (fonction « rappelsRdv »).
 (function(){
   var COLL = 'vortexnova_rdv';
-  var S = { agent:null, tous:false, liste:[], unsub:null, vue:'sem', zone:'fr', edition:null, erreur:'' };
+  var S = { agent:null, tous:false, liste:[], unsub:null, vue:'sem', zone:'fr', edition:null, erreur:'', f:{ q:'', agent:'', etat:'', periode:'', du:'', au:'', contrat:'' }, coche:{}, max:100, cleFiltres:'' };
   var B = { agent:null, liste:[], unsub:null, prevenus:{} };          // abonnement de fond (pastille, rappel du matin) pour l'agent pointé
   var ENERGIE = { t:0, noms:null };
 
@@ -45841,6 +45850,7 @@ async function forcerAffichage(id){
     document.getElementById('rdvEmpty').style.display = (S.agent || S.tous) ? 'none' : 'block';
     document.getElementById('rdvTitre').textContent = S.tous ? 'Tous les agents' : 'Mon agenda';
     S.edition = null; var f = document.getElementById('rdvForm'); if(f) f.style.display = 'none';
+    viderFiltres(); S.coche = {};
     abonner(); rendre();
   };
 
@@ -45885,10 +45895,11 @@ async function forcerAffichage(id){
              '<button class="rdv-btn" onclick="rdvAction(\'' + r.id + '\',\'annule\')">🗄 Archiver</button>';
     }
     var estSup = !!(S.agent && r.sup === S.agent);
-    if(estSup && (actif || r.statut === 'a_decider')){
+    if(estSup && (actif || r.statut === 'a_decider' || r.supAttente)){
       acts = Object.keys(SUP_RES).map(function(k){ return '<button class="rdv-btn' + (k === 'vente' ? ' rdv-btn-ok' : k === 'injoignable' ? ' rdv-btn-warn' : '') + '" onclick="rdvSup(\'' + r.id + '\',\'' + k + '\')">' + SUP_RES[k] + '</button>'; }).join('') +
              '<button class="rdv-btn" onclick="rdvModifier(\'' + r.id + '\')">✏️</button>';
     }
+    if(estSuperviseur()) acts += '<button class="rdv-btn" onclick="rdvCommenter(\'' + r.id + '\')">💬 Commenter</button>';
     var fr = hhmmDe(t, 'fr'), ma = hhmmDe(t, 'ma');
     // r383 — la DATE sur chaque carte (avant : seulement dans les titres de jour de la vue « À venir »).
     var jMa = jourDe(t, 'ma'), jFr = jourDe(t, 'fr');
@@ -45903,12 +45914,13 @@ async function forcerAffichage(id){
     var bandeau = '';
     if(r.sup){
       bandeau = '<div class="rdv-meta" style="margin-top:4px;color:#e5a83d;font-weight:700;">' +
-        (S.tous ? '👔 Confié à ' + E(r.sup) : estSup ? '👔 Confié à toi · agent : ' + E(r.agent) : '⚠️ Le superviseur (' + E(r.sup) + ') est dessus aussi') + '</div>' +
-        (r.supHisto || []).map(function(x){ return '<div class="rdv-meta" style="color:var(--text);">👔 ' + E(x.par) + ' : ' + (SUP_RES[x.resultat] || '') + (x.note ? ' · 📝 ' + E(x.note) : '') + ' · le ' + courtDate(new Date(x.le).getTime()) + '</div>'; }).join('');
+        (S.tous ? '👔 Confié à ' + E(r.sup) : estSup ? '👔 Confié à toi · agent : ' + E(r.agent) : '⚠️ Le superviseur (' + E(r.sup) + ') est dessus aussi') + '</div>';
     }
+    bandeau += (r.supHisto || []).map(function(x){ return '<div class="rdv-meta" style="color:var(--text);">👔 ' + E(x.par) + ' : ' + (x.resultat ? (SUP_RES[x.resultat] || '') + (x.note ? ' · 📝 ' + E(x.note) : '') : '💬 ' + E(x.note)) + ' · le ' + courtDate(new Date(x.le).getTime()) + '</div>'; }).join('');
+    bandeau += blocContrat(r);
     return '<div class="' + cls + '">' +
       '<div class="rdv-h"><b>' + ma + '</b><span>Maroc · ' + fr + ' France</span><span style="display:block;margin-top:3px;font-weight:700;color:var(--text);">' + dateLib + '</span></div>' +
-      '<div><div class="rdv-nom">' + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🔵 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
+      '<div><div class="rdv-nom">' + (S.tous ? '<input type="checkbox" style="width:auto;margin-right:8px;vertical-align:middle;"' + (S.coche[r.id] ? ' checked' : '') + ' onchange="rdvCocher(\'' + r.id + '\',this.checked)">' : '') + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🔵 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
         (r.tel ? '<div class="rdv-tel"><a href="tel:' + E(String(r.tel).replace(/[^0-9+]/g, '')) + '">📞 ' + E(r.tel) + '</a></div>' : '') +
         '<div class="rdv-meta">' + ((S.tous || (S.agent && r.agent !== S.agent)) ? '👤 Pour ' + E(r.agent) + (r.creePar && r.creePar !== r.agent ? ' (pris par ' + E(r.creePar) + ')' : '') + ' · ' : (r.creePar && r.creePar !== r.agent ? 'Pris par ' + E(r.creePar) + ' · ' : '')) + (r.duree || 15) + ' min' + (r.note ? ' · 📝 ' + E(r.note) : '') + (priseLe ? ' · ' + priseLe : '') + '</div>' + (histo ? '<div class="rdv-meta" style="margin-top:3px;">' + histo + '</div>' : '') + bandeau + '</div>' +
       '<div class="rdv-acts">' + acts + '</div></div>';
@@ -45918,6 +45930,9 @@ async function forcerAffichage(id){
     if(!seg || !box) return;
     seg.innerHTML = [['auj', "Aujourd'hui"], ['sem', '7 jours'], ['tout', 'À venir'], ['passe', 'Passés']].map(function(v){ return '<button class="' + (S.vue === v[0] ? 'on' : '') + '" onclick="rdvVue(\'' + v[0] + '\')">' + v[1] + '</button>'; }).join('');
     if(S.erreur){ box.innerHTML = '<div class="rdv-vide" style="color:#e55a5a;">⚠️ ' + E(S.erreur) + '</div>'; return; }
+    rendreFiltres();
+    if(S.tous || estSuperviseur()) chargerContrats();
+    if(filtreActif()){ box.innerHTML = rendreHistorique(); return; }
     var now = Date.now(), auj = jourDe(now, 'ma');
     var tri = S.liste.slice().sort(function(a, b){ return new Date(a.debut) - new Date(b.debut); });
     var aDecider = tri.filter(function(r){ return r.statut === 'a_decider'; });
@@ -45939,6 +45954,8 @@ async function forcerAffichage(id){
       if(retard.length) h += '<div class="rdv-jour retard">⏳ En retard <small>— à traiter (fait ou injoignable)</small></div>' + retard.map(carte).join('');
       if(S.vue === 'auj' || S.vue === 'sem'){ if(jours.indexOf(auj) < 0) jours.unshift(auj); }
       jours.sort();
+      var attente = S.agent ? tri.filter(function(r){ return r.sup === S.agent && r.supAttente && r.statut !== 'a_faire' && r.statut !== 'a_decider'; }) : [];
+      if(attente.length) h += '<div class="rdv-jour" style="color:#e5a83d;">📞 À rappeler <small>— confiés à toi, sans vente</small></div>' + attente.map(carte).join('');
       var rien = true;
       jours.forEach(function(j){
         var l = groupes[j] || [];
@@ -45948,10 +45965,10 @@ async function forcerAffichage(id){
       });
       if(rien && !retard.length && !aDecider.length && S.vue !== 'sem' && S.vue !== 'auj') h = '<div class="rdv-vide">Aucun rendez-vous à venir.</div>';
     }
-    if(S.tous && S.vue !== 'passe') h = '<div style="margin-bottom:10px;"><button class="rdv-btn rdv-btn-main" onclick="rdvConfier()">📤 Confier au superviseur</button></div>' + h;
+    if(S.tous) h = barreActions() + h;
     box.innerHTML = h;
   }
-  window.rdvVue = function(v){ S.vue = v; rendre(); };
+  window.rdvVue = function(v){ S.vue = v; viderFiltres(); rendre(); };
 
   // ───────── formulaire ─────────
   window.rdvOuvrirForm = async function(id){
@@ -46034,7 +46051,10 @@ async function forcerAffichage(id){
         var n = { id: nouvelId(), agent: r.agent, contact: r.contact, tel: r.tel, note: r.note, duree: r.duree || 15, produit: 'ilek', fournisseur: r.fournisseur || 'ilek', statut: 'a_faire',
                   debut: new Date(t).toISOString(), relances: relances + 1, rappels: {}, tentatives: (r.tentatives || []).concat([r.debut]), parent: r.id,
                   creePar: r.creePar || r.agent, creeLe: new Date().toISOString() };
-        if(r.sup){ n.sup = r.sup; n.supLe = r.supLe; n.supCache = !!r.supCache; n.supHisto = r.supHisto || []; }
+        if(r.sup){ n.sup = r.sup; n.supLe = r.supLe; n.supCache = !!r.supCache; }
+        if(r.supHisto) n.supHisto = r.supHisto;
+        if(r.contratOk) n.contratOk = r.contratOk;
+        if(r.contratNon) n.contratNon = r.contratNon;
         if(action === 'injoignable'){ r.statut = 'injoignable'; r.reprogrammeVers = n.id; await ecrire(r); }
         else { r.statut = 'annule'; await ecrire(r); }
         await ecrire(n);
@@ -46050,8 +46070,11 @@ async function forcerAffichage(id){
     var note = await uiPrompt(SUP_RES[resultat] + ' — ' + (r.contact || 'client') + '\n\nNote (facultative) : ce que le client a dit.', '');
     if(note === null) return;
     r.supHisto = (r.supHisto || []).concat([{ resultat: resultat, note: String(note).trim(), le: new Date().toISOString(), par: S.agent }]);
-    if(resultat === 'injoignable'){ await rdvAction(id, 'injoignable'); return; }
+    var clos = !!r.supAttente && r.statut !== 'a_faire' && r.statut !== 'a_decider';   // rendez-vous déjà fermé par l'agent, confié pour rappel
+    if(resultat === 'injoignable' && !clos){ await rdvAction(id, 'injoignable'); return; }
     try{
+      if(clos && resultat !== 'rappeler'){ if(resultat !== 'injoignable') delete r.supAttente; await ecrire(r); toast('✅ Enregistré : ' + SUP_RES[resultat]); return; }
+      delete r.supAttente;
       if(resultat === 'rappeler'){ r.statut = 'a_faire'; await ecrire(r); toast('Choisis maintenant le jour et l\'heure du rappel.'); await rdvOuvrirForm(id); return; }
       r.statut = 'fait'; r.faitLe = new Date().toISOString(); await ecrire(r); toast('✅ Enregistré : ' + SUP_RES[resultat]);
     }catch(e){ console.warn(e); toast('⚠️ Action impossible : ' + (e && e.message || e), 'warn'); }
@@ -46062,6 +46085,7 @@ async function forcerAffichage(id){
     if(!S.tous) return;
     var sups = superviseurs();
     if(!sups.length){ toast('⚠️ Aucun superviseur déclaré dans les réglages.', 'warn'); return; }
+    if(cochesListe().length){ confierCoches(sups); return; }
     var ouverts = S.liste.filter(function(r){ return r.statut === 'a_faire' || r.statut === 'a_decider'; });
     var agents = []; ouverts.forEach(function(r){ if(agents.indexOf(r.agent) < 0) agents.push(r.agent); }); agents.sort();
     var caseA = function(g, v, lib){ return '<label style="display:flex;gap:8px;align-items:center;text-align:left;margin:4px 0;"><input type="checkbox" style="width:auto;" data-g="' + g + '" value="' + E(v) + '" checked> ' + E(lib) + '</label>'; };
@@ -46101,6 +46125,238 @@ async function forcerAffichage(id){
         toast('📤 ' + faits + ' rendez-vous confiés à ' + sup);
         try{ logAudit('Admin', 'Rendez-vous confiés au superviseur', faits + ' rendez-vous → ' + sup); }catch(e){}
       }catch(e){ console.warn(e); toast('⚠️ ' + faits + ' confié(s), puis erreur : ' + (e && e.message || e), 'warn'); }
+    };
+  };
+
+  // ═════════ r429 — historique complet, recherche, croisement avec les contrats, commentaires, briefing ═════════
+  var CT = { t:0, charge:false, pret:false, erreur:'', tel:{}, nom:{}, ref:{}, parCle:{} };
+  function estSuperviseur(){ return !!(S.agent && superviseurs().indexOf(S.agent) >= 0); }
+  function norm(t){ return String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); }
+  function mots(t){ return String(t == null ? '' : t).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/[^a-z0-9]+/).filter(function(m){ return m.length >= 3 && ['mme','mlle','monsieur','madame'].indexOf(m) < 0; }); }
+  function tel9(t){ var d = String(t == null ? '' : t).replace(/[^0-9]/g, ''); return d.length >= 9 ? d.slice(-9) : ''; }
+  function indexer(l){
+    CT.tel = {}; CT.nom = {}; CT.ref = {}; CT.parCle = {};
+    function ajoute(o, k, c){ if(!k) return; (Object.prototype.hasOwnProperty.call(o, k) ? o[k] : (o[k] = [])).push(c); }
+    l.forEach(function(c){
+      CT.parCle[c.key] = c; c.mots = mots(c.nom);
+      ajoute(CT.tel, tel9(c.tel), c); ajoute(CT.nom, c.mots[0], c);
+      [c.ref, c.num].forEach(function(z){ var k = norm(z); if(/^c[mt]\d{6,}$/.test(k)) ajoute(CT.ref, k, c); });
+    });
+  }
+  async function chargerContrats(){
+    if(CT.charge || !window.ilekContratsPourRdv || (CT.t && Date.now() - CT.t < 120000)) return;
+    CT.charge = true;
+    try{ indexer(await window.ilekContratsPourRdv()); CT.pret = true; CT.erreur = ''; }
+    catch(e){ console.warn(e); CT.erreur = String(e && e.message || e); }
+    CT.t = Date.now(); CT.charge = false; rendre();
+  }
+  function refuse(c){ return c.statut === 'refuse' || c.statut === 'derog_refusee'; }
+  // Résultat : { cat:'signe'|'refuse'|'doute'|'aucun', c:contrat, raison, par } ; null tant que les contrats ne sont pas lus.
+  function croiser(r){
+    if(r.contratOk){ var k = CT.parCle[r.contratOk.key]; return { cat: (k && refuse(k)) ? 'refuse' : 'signe', c: k || null, par: r.contratOk.par }; }
+    if(!CT.pret) return null;
+    var non = r.contratNon || [], t = tel9(r.tel), mr = mots(r.contact), surs = [], doutes = [], vus = {};
+    function nomOk(c){ return c.mots.length > 0 && c.mots.every(function(m){ return mr.indexOf(m) >= 0; }); }
+    function lu(o, k){ return (k && Object.prototype.hasOwnProperty.call(o, k)) ? o[k] : []; }
+    function voir(c, parRef){
+      if(vus[c.key] || non.indexOf(c.key) >= 0) return;
+      var memeTel = !!t && tel9(c.tel) === t, memeNom = nomOk(c);
+      if(parRef || (memeTel && memeNom)){ vus[c.key] = 1; surs.push(c); }
+      else if(memeTel){ vus[c.key] = 1; doutes.push({ c: c, raison: 'même numéro, nom différent' }); }
+      else if(memeNom){ vus[c.key] = 1; doutes.push({ c: c, raison: t && tel9(c.tel) ? 'même nom, numéro différent' : 'même nom, numéro manquant' }); }
+    }
+    (String((r.note || '') + ' ' + (r.contact || '')).match(/c[mt][\s\-]?\d{6,}/gi) || []).forEach(function(z){ lu(CT.ref, norm(z)).forEach(function(c){ voir(c, true); }); });
+    lu(CT.tel, t).forEach(function(c){ voir(c); });
+    mr.forEach(function(m){ lu(CT.nom, m).forEach(function(c){ voir(c); }); });
+    var recent = function(a, b){ return String((b.c || b).date).localeCompare(String((a.c || a).date)); };
+    surs.sort(recent); doutes.sort(recent);
+    var ok = surs.filter(function(c){ return !refuse(c); })[0];
+    if(ok) return { cat:'signe', c: ok };
+    if(surs.length) return { cat:'refuse', c: surs[0] };
+    if(doutes.length) return { cat:'doute', c: doutes[0].c, raison: doutes[0].raison };
+    return { cat:'aucun' };
+  }
+  function dateFr(d){ var q = String(d || '').slice(0, 10).split('-'); return q.length === 3 ? q[2] + '/' + q[1] : '?'; }
+  function blocContrat(r){
+    if(!(S.tous || (estSuperviseur() && r.sup === S.agent))) return '';
+    var x = croiser(r);
+    if(!x) return '<div class="rdv-meta">' + (CT.erreur ? '⚠️ Contrats non lus' : '⏳ Recherche du contrat…') + '</div>';
+    var c = x.c, d = c ? c.four + ', le ' + dateFr(c.date) + ' par ' + c.agent + ' · ' + c.statutLib : '';
+    var st = function(coul, t){ return '<div class="rdv-meta" style="margin-top:4px;font-weight:800;color:' + coul + ';">' + t + '</div>'; };
+    if(x.cat === 'signe') return st('#34b774', '✅ SIGNÉ' + (c ? ' : ' + E(d) : '') + (x.par ? ' (confirmé par ' + E(x.par) + ')' : ''));
+    if(x.cat === 'refuse') return st('#e55a5a', '🖊️ CONTRAT PAS VALIDE : ' + E(d));
+    if(x.cat === 'aucun') return st('var(--muted)', '❌ Aucun contrat trouvé');
+    return st('#e5a83d', '❓ PAS SÛR : ' + E(x.raison) + ' · contrat ' + E(c.nom + ' ' + c.prenom) + ', ' + E(c.tel || 'sans numéro') + ', ' + E(d)) +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;"><button class="rdv-btn rdv-btn-ok" data-k="' + E(c.key) + '" onclick="rdvDoute(\'' + r.id + '\',true,this.getAttribute(\'data-k\'))">C\'est lui : signé</button>' +
+      '<button class="rdv-btn" data-k="' + E(c.key) + '" onclick="rdvDoute(\'' + r.id + '\',false,this.getAttribute(\'data-k\'))">Ce n\'est pas lui</button></div>';
+  }
+  function trouve(id){ return S.liste.filter(function(x){ return x.id === id; })[0]; }
+  window.rdvDoute = async function(id, oui, cle){
+    var r = trouve(id); if(!r || !(S.tous || (estSuperviseur() && r.sup === S.agent))) return;
+    if(oui) r.contratOk = { key: cle, par: S.agent || 'Admin', le: new Date().toISOString() };
+    else r.contratNon = (r.contratNon || []).concat([cle]);
+    try{ await ecrire(r); toast('✅ Enregistré'); rendre(); }catch(e){ toast('⚠️ Enregistrement impossible : ' + (e && e.message || e), 'warn'); }
+  };
+  window.rdvCommenter = async function(id){
+    var r = trouve(id); if(!r || !estSuperviseur()) return;
+    var note = await uiPrompt('💬 Commentaire — ' + (r.contact || 'client'), '');
+    if(note === null || !String(note).trim()) return;
+    r.supHisto = (r.supHisto || []).concat([{ resultat:'', note: String(note).trim(), le: new Date().toISOString(), par: S.agent }]);
+    try{ await ecrire(r); toast('💬 Commentaire enregistré'); rendre(); }catch(e){ toast('⚠️ Enregistrement impossible : ' + (e && e.message || e), 'warn'); }
+  };
+
+  // ───────── filtres ─────────
+  function viderFiltres(){ S.f = { q:'', agent:'', etat:'', periode:'', du:'', au:'', contrat:'' }; S.max = 100; S.cleFiltres = ''; }
+  function filtreActif(){ var f = S.f; return !!(norm(f.q) || f.agent || f.etat || f.periode || f.contrat); }
+  function nomsAgents(){ var l = []; S.liste.forEach(function(r){ if(r.agent && l.indexOf(r.agent) < 0) l.push(r.agent); }); return l.sort(); }
+  function rendreFiltres(){
+    var box = document.getElementById('rdvFiltres'); if(!box) return;
+    var agents = S.tous ? nomsAgents() : [], cle = [S.tous ? 'tous' : 'moi', agents.join('|'), S.f.periode === 'dates'].join('/');
+    if(cle === S.cleFiltres && box.firstChild) return;          // on ne redessine pas pendant la saisie
+    S.cleFiltres = cle;
+    var sty = 'padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--panel,transparent);color:var(--text);width:auto;margin:0;';
+    function sel(cle, lib, opts){ return '<label style="display:flex;align-items:center;gap:6px;margin:0;">' + lib + ' <select style="' + sty + '" onchange="rdvFiltre(\'' + cle + '\',this.value)">' + opts.map(function(o){ return '<option value="' + E(o[0]) + '"' + (S.f[cle] === o[0] ? ' selected' : '') + '>' + E(o[1]) + '</option>'; }).join('') + '</select></label>'; }
+    var h = '<input type="search" id="rdvRecherche" placeholder="🔎 Nom ou téléphone" value="' + E(S.f.q) + '" oninput="rdvFiltre(\'q\',this.value)" style="width:100%;box-sizing:border-box;margin:10px 0 8px;">';
+    if(S.tous){
+      h += '<div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px;">' +
+        sel('periode', 'Période', [['','—'],['tout','Depuis le début'],['auj',"Aujourd'hui"],['hier','Hier'],['sem','7 derniers jours'],['mois','Ce mois'],['dates','Entre deux dates']]) +
+        sel('agent', 'Agent', [['','Tous']].concat(agents.map(function(a){ return [a, a]; }))) +
+        sel('etat', 'État', [['','Tous'],['a_faire','À faire'],['fait','Fait'],['injoignable','Injoignable'],['annule','Annulé'],['a_decider','À décider'],['vente','Vente (superviseur)'],['non','Pas intéressé (superviseur)'],['rappeler','À rappeler (superviseur)'],['commente','Avec commentaire']]) +
+        sel('contrat', 'Contrat', [['','Tous'],['signe','✅ Signé'],['doute','❓ Pas sûr'],['aucun','❌ Aucun trouvé'],['refuse','Pas valide']]);
+      if(S.f.periode === 'dates') h += '<label style="display:flex;align-items:center;gap:6px;margin:0;">du <input type="date" style="' + sty + '" value="' + E(S.f.du) + '" onchange="rdvFiltre(\'du\',this.value)"> au <input type="date" style="' + sty + '" value="' + E(S.f.au) + '" onchange="rdvFiltre(\'au\',this.value)"></label>';
+      h += '</div>';
+    }
+    box.innerHTML = h;
+  }
+  window.rdvFiltre = function(cle, v){ S.f[cle] = v; S.max = 100; rendre(); };
+  window.rdvEffacer = function(){ viderFiltres(); rendre(); };
+  window.rdvPlus = function(){ S.max += 200; rendre(); };
+  // jours (heure du Maroc) où il s'est passé quelque chose sur ce rendez-vous
+  function joursActivite(r){ return [r.debut, r.creeLe, r.faitLe].concat((r.supHisto || []).map(function(x){ return x.le; })).filter(Boolean).map(function(d){ var t = new Date(d).getTime(); return isNaN(t) ? '' : jourDe(t, 'ma'); }); }
+  function dansPeriode(r, p){
+    if(!p || p === 'tout') return true;
+    var auj = jourDe(Date.now(), 'ma'), du = auj, au = auj;
+    if(p === 'hier') du = au = plusJours(auj, -1);
+    if(p === 'sem') du = plusJours(auj, -6);
+    if(p === 'mois') du = auj.slice(0, 7) + '-01';
+    if(p === 'dates'){ du = S.f.du || '0000-00-00'; au = S.f.au || '9999-12-31'; }
+    return joursActivite(r).some(function(j){ return j >= du && j <= au; });
+  }
+  function dernierResultat(r){ var l = (r.supHisto || []).filter(function(x){ return x.resultat; }); return l.length ? l[l.length - 1].resultat : ''; }
+  function filtrer(){
+    var f = S.f, q = norm(f.q), numero = /^[0-9\s+.\-()]+$/.test(f.q) ? String(f.q).replace(/[^0-9]/g, '').replace(/^0/, '') : '';
+    return S.liste.filter(function(r){
+      if(q && norm(r.contact).indexOf(q) < 0 && norm(r.note).indexOf(q) < 0 && !(numero.length >= 3 && String(r.tel || '').replace(/[^0-9]/g, '').indexOf(numero) >= 0)) return false;
+      if(f.agent && r.agent !== f.agent) return false;
+      if(f.etat === 'commente'){ if(!(r.supHisto || []).some(function(x){ return x.note; })) return false; }
+      else if(f.etat === 'vente' || f.etat === 'non' || f.etat === 'rappeler'){ if(dernierResultat(r) !== f.etat) return false; }
+      else if(f.etat && r.statut !== f.etat) return false;
+      if(!dansPeriode(r, f.periode)) return false;
+      if(f.contrat){ var x = croiser(r); if(!x || x.cat !== f.contrat) return false; }
+      return true;
+    }).sort(function(a, b){ return new Date(b.debut) - new Date(a.debut); });
+  }
+  function rendreHistorique(){
+    var l = filtrer(), n = { vente:0, inj:0, signe:0, doute:0, aucun:0 };
+    l.forEach(function(r){
+      if(dernierResultat(r) === 'vente') n.vente++;
+      if(r.statut === 'injoignable') n.inj++;
+      if(S.tous){ var x = croiser(r); if(x && n[x.cat] !== undefined) n[x.cat]++; }
+    });
+    var h = S.tous ? barreActions() : '';
+    h += '<div style="margin:6px 0 10px;font-weight:800;">📊 ' + l.length + ' rendez-vous' +
+      (S.tous ? ' · ' + n.vente + ' vente(s) superviseur · ' + n.inj + ' injoignable(s)' + (CT.pret ? ' · ✅ ' + n.signe + ' signé(s) · ❓ ' + n.doute + ' pas sûr · ❌ ' + n.aucun + ' sans contrat' : ' · ⏳ contrats…') : '') +
+      ' <button class="rdv-btn" onclick="rdvEffacer()">✖ Effacer la recherche</button></div>';
+    h += l.length ? l.slice(0, S.max).map(carte).join('') : '<div class="rdv-vide">Aucun rendez-vous ne correspond.</div>';
+    if(l.length > S.max) h += '<div style="margin-top:10px;"><button class="rdv-btn" onclick="rdvPlus()">Afficher plus (' + (l.length - S.max) + ' restants)</button></div>';
+    return h;
+  }
+
+  // ───────── cases à cocher ─────────
+  function cochesListe(){ return S.liste.filter(function(r){ return S.coche[r.id]; }); }
+  function barreActions(){
+    var n = cochesListe().length;
+    return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:10px;align-items:center;">' +
+      '<button class="rdv-btn rdv-btn-main" onclick="rdvBriefing()">📋 Briefing</button>' +
+      '<button class="rdv-btn rdv-btn-main" onclick="rdvConfier()">📤 Confier au superviseur</button>' +
+      (filtreActif() ? '<button class="rdv-btn" onclick="rdvToutCocher()">☑️ Tout cocher</button>' : '') +
+      (n ? '<b>' + n + ' coché(s)</b><button class="rdv-btn" onclick="rdvDecocher()">Décocher</button>' : '') + '</div>';
+  }
+  window.rdvCocher = function(id, v){ if(v) S.coche[id] = true; else delete S.coche[id]; rendre(); };
+  window.rdvToutCocher = function(){ filtrer().forEach(function(r){ S.coche[r.id] = true; }); rendre(); };
+  window.rdvDecocher = function(){ S.coche = {}; rendre(); };
+  function confierCoches(sups){
+    var parId = {}; S.liste.forEach(function(r){ parId[r.id] = r; });
+    var cibles = {};
+    cochesListe().forEach(function(r){ var g = 0; while(r.reprogrammeVers && parId[r.reprogrammeVers] && g++ < 20) r = parId[r.reprogrammeVers]; cibles[r.id] = r; });   // toujours le dernier appel de ce client
+    var l = Object.keys(cibles).map(function(k){ return cibles[k]; });
+    var ancien = document.getElementById('uiModalFond'); if(ancien) ancien.remove();
+    var fond = document.createElement('div'); fond.id = 'uiModalFond';
+    fond.innerHTML = '<div class="ui-modal info" role="dialog" aria-modal="true"><h3>📤 Confier au superviseur</h3>' +
+      '<p class="ui-texte" style="font-weight:800;">' + l.length + ' rendez-vous à confier</p>' +
+      '<select class="ui-input" id="rdvSupChoix">' + sups.map(function(n){ return '<option value="' + E(n) + '">' + E(n) + '</option>'; }).join('') + '</select>' +
+      '<div class="ui-actions"><button type="button" class="ui-non">Annuler</button><button type="button" class="ui-oui">Confier</button></div></div>';
+    document.body.appendChild(fond);
+    fond.querySelector('.ui-non').onclick = function(){ fond.remove(); };
+    fond.querySelector('.ui-oui').onclick = async function(){
+      var sup = fond.querySelector('#rdvSupChoix').value, le = new Date().toISOString(), faits = 0;
+      fond.remove();
+      try{
+        for(var i = 0; i < l.length; i++){
+          var r = l[i]; if(r.agent === sup) continue;
+          var ouvert = r.statut === 'a_faire' || r.statut === 'a_decider';
+          r.sup = sup; r.supLe = le; r.supCache = (r.relances || 0) > 0 || r.statut === 'a_decider' || r.statut === 'injoignable';
+          if(ouvert) delete r.supAttente; else r.supAttente = true;
+          await ecrire(r); faits++;
+          if(r.supCache){ var p = parId[r.parent], g = 0; while(p && g++ < 10){ p.sup = sup; p.supLe = le; p.supCache = true; await ecrire(p); p = parId[p.parent]; } }
+        }
+        S.coche = {}; rendre();
+        toast('📤 ' + faits + ' rendez-vous confiés à ' + sup);
+        try{ logAudit('Admin', 'Rendez-vous confiés au superviseur', faits + ' rendez-vous cochés → ' + sup); }catch(e){}
+      }catch(e){ console.warn(e); toast('⚠️ ' + faits + ' confié(s), puis erreur : ' + (e && e.message || e), 'warn'); }
+    };
+  }
+
+  // ───────── briefing par agent ─────────
+  function texteBriefing(l, titre){
+    var parClient = {};
+    l.forEach(function(r){ var k = r.agent + '|' + (tel9(r.tel) || norm(r.contact) || r.id); (parClient[k] = parClient[k] || []).push(r); });
+    var agents = {};
+    Object.keys(parClient).forEach(function(k){
+      var g = parClient[k].sort(function(a, b){ return String(a.creeLe || a.debut).localeCompare(String(b.creeLe || b.debut)); }), r = g[g.length - 1];
+      var etat = { a_faire:'à rappeler le ' + dateFr(jourDe(new Date(r.debut).getTime(), 'ma')), fait:'fait', injoignable:'injoignable', annule:'annulé', a_decider:'sans réponse après 3 relances' }[r.statut] || r.statut;
+      var x = croiser(r), ct = !x ? 'contrats non lus' : { signe:'SIGNÉ', refuse:'contrat pas valide', doute:'contrat pas sûr', aucun:'aucun contrat trouvé' }[x.cat];
+      var vus = {}, com = [];
+      g.forEach(function(y){ (y.supHisto || []).forEach(function(c){ var id = c.par + c.le; if(vus[id]) return; vus[id] = 1; com.push(c); }); });
+      var bloc = '• ' + (r.contact || 'client') + (r.tel ? ' (' + r.tel + ')' : '') + ' : ' + etat + ' · ' + ct;
+      com.sort(function(a, b){ return a.le.localeCompare(b.le); }).forEach(function(c){
+        var lib = c.resultat ? (SUP_RES[c.resultat] || '').replace(/^\S+\s/, '') : '';
+        bloc += '\n    ' + c.par + ' : ' + lib + (c.note ? (lib ? ' ' : '') + '« ' + c.note + ' »' : '') + ' (' + dateFr(jourDe(new Date(c.le).getTime(), 'ma')) + ' ' + hhmmDe(new Date(c.le).getTime(), 'ma') + ')';
+      });
+      (agents[r.agent] = agents[r.agent] || []).push(bloc);
+    });
+    var noms = Object.keys(agents).sort();
+    return '📋 Briefing rendez-vous — ' + titre + '\n' + (noms.length ? noms.map(function(a){ return '\n' + a.toUpperCase() + ' (' + agents[a].length + ')\n' + agents[a].join('\n'); }).join('\n') : '\nAucun rendez-vous.');
+  }
+  window.rdvBriefing = async function(){
+    if(!S.tous) return;
+    if(!CT.pret){ CT.t = 0; await chargerContrats(); }
+    var l = cochesListe(), titre = 'rendez-vous cochés';
+    if(!l.length){
+      if(filtreActif()){ l = filtrer(); titre = 'liste affichée'; }
+      else { l = S.liste.filter(function(r){ return dansPeriode(r, 'auj'); }); titre = "aujourd'hui"; }
+    }
+    var ancien = document.getElementById('uiModalFond'); if(ancien) ancien.remove();
+    var fond = document.createElement('div'); fond.id = 'uiModalFond';
+    fond.innerHTML = '<div class="ui-modal info" role="dialog" aria-modal="true" style="max-width:640px;width:94vw;"><h3>📋 Briefing</h3>' +
+      '<textarea class="ui-input" id="rdvBriefTexte" readonly rows="18" style="width:100%;box-sizing:border-box;text-align:left;font-size:13px;"></textarea>' +
+      '<div class="ui-actions"><button type="button" class="ui-non">Fermer</button><button type="button" class="ui-oui">Copier</button></div></div>';
+    document.body.appendChild(fond);
+    var z = fond.querySelector('#rdvBriefTexte'); z.value = texteBriefing(l, titre);
+    fond.querySelector('.ui-non').onclick = function(){ fond.remove(); };
+    fond.querySelector('.ui-oui').onclick = async function(){
+      try{ await navigator.clipboard.writeText(z.value); toast('📋 Briefing copié'); }
+      catch(e){ z.select(); try{ document.execCommand('copy'); toast('📋 Briefing copié'); }catch(e2){ toast('Sélectionne le texte puis Ctrl+C.', 'warn'); } }
     };
   };
 
