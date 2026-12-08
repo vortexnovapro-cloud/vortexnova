@@ -3646,7 +3646,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-07-r425';
+const APP_VERSION = '2026-12-08-r427';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -41732,8 +41732,11 @@ async function renderAssistanceHistory(){
     var box = document.getElementById('ctErreurs');
     var souple = null;                               // mode « tout laisser passer » : seules les cases VIDES bloquent encore
     if(res.erreurs.length && await reglLire()){
-      var vides = (brut.produitCle === 'ilek' || brut.produitCle === 'ohm' ? (brut.produitCle === 'ohm' ? ['offre','date','dateActivation','numero'] : ['date','dateActivation','numero']).concat(brut.type === 'dual' ? ['numeroGaz'] : [], (brut.type === 'gaz' || brut.type === 'dual') ? ['car'] : [], ['nom','prenom','type','naissance','adresse','email','telephone']) : ['date','numero','reference','nom','naissance','adresse','email','telephone']).filter(function(k){ return !String(brut[k] || '').trim(); });
-      if(!vides.length){ souple = res.erreurs.slice(); ctMarquerErreurs({}); }
+      var vides = (brut.produitCle === 'ilek' || brut.produitCle === 'ohm' ? (brut.produitCle === 'ohm' ? ['offre','date','dateActivation','numero'] : ['date','dateActivation','numero']).concat(brut.type === 'dual' ? ['numeroGaz'] : [], (brut.type === 'gaz' || brut.type === 'dual') ? ['car'] : [], ['nom','prenom','type','adresse','email','telephone']) : ['date','numero','reference','nom','naissance','adresse','email','telephone']).filter(function(k){ return !String(brut[k] || '').trim(); });
+      // r426 — même avec « tout laisser passer » : l'âge (ilek et Ohm), le CT et le CM (Ohm) restent obligatoires.
+      var verrou = ((brut.produitCle === 'ilek' || brut.produitCle === 'ohm') && !brut.ageConfirme) ||
+        (brut.produitCle === 'ohm' && (!/^CT/.test(String(res.c.numero || '')) || !/^CM[A-Z0-9\-_\/]{2,28}$/.test(String(res.c.refClient || ''))));
+      if(!vides.length && !verrou){ souple = res.erreurs.slice(); ctMarquerErreurs({}); }
     }
     if(res.erreurs.length && !souple){
       box.style.display = 'block';
@@ -42460,6 +42463,7 @@ async function renderAssistanceHistory(){
         if(f.length) h += f.map(function(d){ return '<span class="ct-flag' + (d.w ? ' warn' : '') + '" style="display:block;margin-top:8px;">' + d.t + '</span>'; }).join('');
         else h += '<div class="bo-ok">✔ Rien à signaler sur ce contrat</div>';
         h += boComparaisonHtml(cur) + boChamps(cur) +
+          (fournisseurDe(cur) === 'ohm' ? '<button type="button" class="ct-btn" style="margin-top:12px;" title="Corriger le numéro de contrat (CT) ou la référence client (CM) sans refaire le contrat" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
           '<div class="ct-field" style="margin-top:16px;"><label>Commentaire (facultatif)</label>' +
           '<div class="bo-chips">' + BO_MOTIFS.map(function(m){ return '<button type="button" class="bo-chip" title="Ajoute ce motif au commentaire (tu peux en cliquer plusieurs ou écrire ton texte)" data-t="' + esc(m) + '" onclick="boChip(\'' + k + '\',this.dataset.t)">+ ' + esc(m) + '</button>'; }).join('') + '</div>' +
           '<textarea id="bo_c_' + k + '" rows="2" placeholder="Ex. : l\'agent n\'a pas demandé la note au client…">' + esc(b.txt || '') + '</textarea>' +
@@ -42515,6 +42519,7 @@ async function renderAssistanceHistory(){
              (aEnvoyer && !x.envoye ? '<button type="button" class="ct-btn ok" onclick="boMarquerEnvoye(\'' + k + '\', true)">✔ Marquer envoyé</button>' : '') +
              (aEnvoyer && x.envoye ? '<button type="button" class="ct-btn" onclick="boMarquerEnvoye(\'' + k + '\', false)">Retirer « envoyé »</button>' : '') +
              (fournisseurDe(x) === 'ohm' && x.statut === 'conforme' ? (x.libere ? '<button type="button" class="ct-btn" title="Le contrat redevient actif (le client est de nouveau protégé)" onclick="boLiberer(\'' + k + '\', false)">🔒 Remettre actif (libéré : ' + esc(x.libere.motif) + ')</button>' : '<button type="button" class="ct-btn nc" title="Contrat Ohm résilié ou impayé : le client pourra être refait chez ilek" onclick="boLiberer(\'' + k + '\', true)">🔓 Marquer résilié / impayé</button>') : '') +
+             (fournisseurDe(x) === 'ohm' && x.statut !== 'refuse' ? '<button type="button" class="ct-btn" title="Corriger le numéro de contrat (CT) ou la référence client (CM) sans refaire le contrat" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
              '<button type="button" class="ct-btn" onclick="boRemettre(\'' + k + '\')">↩️ Remettre à vérifier</button></div></div>';
       });
     }
@@ -42642,6 +42647,84 @@ async function renderAssistanceHistory(){
       delete boBrouillons[who + '_dm_' + key];
       toast(autoriser ? '✅ Autorisé : le contrat est dans « À vérifier »' : '🚫 Demande refusée', 'ok');
       try{ logAudit(nom, 'Dérogation ' + (autoriser ? 'AUTORISÉE' : 'refusée') + ' : ' + key.split(':').pop(), ''); }catch(e){}
+    }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
+  };
+  // ───────── r426 — ✏️ Corriger le numéro d'un contrat Ohm (backoffice et admin). Le serveur corrige le tableau Google et prévient la direction.
+  var corrNet = function(z){ return String(z == null ? '' : z).trim().toUpperCase().replace(/\s+/g, ''); };
+  function corrControler(c, n){
+    var forme = /^[A-Z0-9][A-Z0-9\-_\/]{3,29}$/;
+    if(!/^CT/.test(n.numero) || !forme.test(n.numero)) return 'Le numéro de contrat doit commencer par CT (exemple : CT123456).';
+    if(!/^CM[A-Z0-9\-_\/]{2,28}$/.test(n.refClient)) return 'La référence client doit commencer par CM (exemple : CM123456).';
+    if(c.type === 'dual'){
+      if(!forme.test(n.numeroGaz)) return 'Le numéro du contrat gaz doit faire 4 à 30 caractères (lettres, chiffres, tirets).';
+      if(n.numeroGaz === n.numero) return 'Le numéro gaz doit être différent du numéro électricité.';
+    }
+    return '';
+  }
+  function corrFenetre(x){
+    var c = x.champs || {}, dual = c.type === 'dual';
+    // Cas courant : le CM a été tapé à la place du CT → on le range dans la bonne case.
+    var inverse = /^CM/.test(corrNet(c.numero)) && !c.refClient;
+    var champ = function(id, libelle, valeur, exemple){
+      return '<label style="display:block;text-align:left;font-size:13px;margin:6px 0 0;">' + esc(libelle) + '</label>' +
+             '<input class="ui-input" id="' + id + '" type="text" autocomplete="off" placeholder="' + esc(exemple) + '" value="' + esc(valeur || '') + '">';
+    };
+    return new Promise(function(resolve){
+      var ancien = document.getElementById('uiModalFond'); if(ancien) ancien.remove();
+      var fond = document.createElement('div'); fond.id = 'uiModalFond';
+      fond.innerHTML = '<div class="ui-modal info" role="dialog" aria-modal="true"><div class="ui-ico">✏️</div><h3>Corriger le numéro</h3>' +
+        '<p class="ui-texte">Client : ' + esc(nomChamps(c)) + ' · agent : ' + esc(x.agent) + '</p>' +
+        champ('corr_num', 'Numéro de contrat (CT)', inverse ? '' : c.numero, 'CT123456') +
+        (dual ? champ('corr_gaz', 'Numéro de contrat gaz', c.numeroGaz, '') : '') +
+        champ('corr_ref', 'Référence client (CM)', inverse ? corrNet(c.numero) : c.refClient, 'CM123456') +
+        '<div id="corr_err" style="color:var(--red);font-size:13px;"></div>' +
+        '<div class="ui-actions"><button type="button" class="ui-non">Annuler</button><button type="button" class="ui-oui">Enregistrer</button></div></div>';
+      document.body.appendChild(fond);
+      var val = function(id){ var el = fond.querySelector('#' + id); return el ? corrNet(el.value) : ''; };
+      function fermer(v){ document.removeEventListener('keydown', clavier, true); fond.remove(); resolve(v); }
+      function valider(){
+        var n = { numero: val('corr_num'), numeroGaz: dual ? val('corr_gaz') : (c.numeroGaz || ''), refClient: val('corr_ref') };
+        var e = corrControler(c, n);
+        if(e){ fond.querySelector('#corr_err').textContent = e; return; }
+        fermer(n);
+      }
+      function clavier(ev){
+        ev.stopPropagation();                              // les raccourcis C / N / P du backoffice ne doivent pas agir ici
+        if(ev.key === 'Escape'){ ev.preventDefault(); fermer(null); }
+        else if(ev.key === 'Enter' && ev.target.tagName === 'INPUT'){ ev.preventDefault(); valider(); }
+      }
+      document.addEventListener('keydown', clavier, true);
+      fond.querySelector('.ui-non').onclick = function(){ fermer(null); };
+      fond.querySelector('.ui-oui').onclick = valider;
+      var premier = fond.querySelector('#corr_num'); premier.focus(); premier.select();
+    });
+  }
+  window.boCorrigerNumero = async function(key){
+    var x = boTous.filter(function(y){ return y._key === key; })[0];
+    if(!boAgent || !x || !x.champs || fournisseurDe(x) !== 'ohm') return;
+    var c = x.champs, n = await corrFenetre(x);
+    if(!n) return;
+    var avant = { numero: c.numero || '', numeroGaz: c.numeroGaz || '', refClient: c.refClient || '' };
+    if(n.numero === avant.numero && n.numeroGaz === avant.numeroGaz && n.refClient === avant.refClient){ toast('Rien à changer.', 'ok'); return; }
+    try{
+      var nouveaux = [n.numero, c.type === 'dual' ? n.numeroGaz : ''].filter(Boolean), deja = null;
+      (await rangePrefix(CT_PREFIX).get()).forEach(function(doc){
+        var v = lire(doc);
+        if(!v || doc.id === key || !v.champs || v.statut === 'refuse' || v.statut === 'derog_refusee' || fournisseurDe(v) !== 'ohm') return;
+        if([v.champs.numero, v.champs.numeroGaz].some(function(z){ return z && nouveaux.indexOf(corrNet(z)) >= 0; })) deja = v;
+      });
+      if(deja && !(await uiConfirm({ titre:'Ce numéro existe déjà', icone:'⚠️', ton:'warn', texte:'Un autre contrat Ohm porte ce numéro.',
+          details:[['Client', nomChamps(deja.champs)], ['Agent', deja.agent]], oui:'Enregistrer quand même', non:'Annuler' }))) return;
+      var parAdmin = (typeof isAdminPanelOpen === 'function') && isAdminPanelOpen(), le = new Date().toISOString();
+      await boModifier(key, function(v){
+        if((v.champs.numero || '') !== avant.numero || (v.champs.refClient || '') !== avant.refClient) throw new Error('Ce contrat vient d\'être modifié par quelqu\'un d\'autre.');
+        v.champs = Object.assign({}, v.champs, n);
+        v.message = construireMessage(v.champs);
+        v.correctionNumero = { id: 'C' + Date.now().toString(36), le: le, par: boAgent, parAdmin: parAdmin, avant: avant, apres: n };
+        v.corrections = (v.corrections || []).concat([v.correctionNumero]).slice(-10);
+      });
+      try{ logAudit(parAdmin ? 'Admin' : boAgent, 'Numéro de contrat Ohm corrigé', nomChamps(c) + ' (agent ' + x.agent + ') : numéro ' + (avant.numero || '—') + ' → ' + n.numero + ' · référence client ' + (avant.refClient || '—') + ' → ' + n.refClient); }catch(e){}
+      toast('✅ Numéro corrigé.' + (x.envoye ? ' Le message déjà parti sur Telegram garde l\'ancien numéro.' : ''), 'ok');
     }catch(e){ toast('⚠️ ' + (e && e.message ? e.message : e), 'warn'); }
   };
   window.boRemettre = async function(key){
@@ -45621,7 +45704,7 @@ async function forcerAffichage(id){
   function lire(doc){ try{ var v = JSON.parse(doc.data().value); v.id = v.id || doc.id.replace(/^rdv:/, ''); return v; }catch(e){ return null; } }
   async function ecrire(r){
     r.maj = new Date().toISOString();
-    await db.collection(COLL).doc('rdv:' + r.id).set({ value: JSON.stringify(r), statut: r.statut, agent: r.agent, debut: r.debut, creePar: r.creePar || '' });
+    await db.collection(COLL).doc('rdv:' + r.id).set({ value: JSON.stringify(r), statut: r.statut, agent: r.agent, debut: r.debut, creePar: r.creePar || '', sup: r.sup || '' });
   }
   // Réglages choisis par l'admin (dans contratReglages.rdv) : qui peut PRENDRE des rendez-vous, et POUR QUI.
   // Vide = comportement par défaut : les agents d'énergie et le backoffice.
@@ -45664,21 +45747,28 @@ async function forcerAffichage(id){
     ENERGIE = { t: Date.now(), noms: noms }; return noms;
   }
 
+  // ───────── r427 — rendez-vous confiés au superviseur ─────────
+  // r.sup = superviseur ; r.supCache = l'agent ne le voit plus (client déjà injoignable).
+  function cachePour(r, nom){ return !!(r.sup && r.supCache && r.sup !== nom); }
+  function superviseurs(){ return agentsReels().filter(function(n){ try{ return isSupervisor(n); }catch(e){ return false; } }); }
+  var SUP_RES = { vente:'✅ Vente', non:'❌ Pas intéressé', rappeler:'🔁 À rappeler', injoignable:'📵 Injoignable' };
+
   // ───────── abonnement de l'écran ─────────
   function abonner(){
     if(S.unsub){ try{ S.unsub(); }catch(e){} S.unsub = null; }
     S.liste = []; S.erreur = '';
     if(!firebaseReady || (!S.agent && !S.tous)) return;
     try{
-      var morceaux = { a:[], b:[] };
-      function fusion(){ var m = {}; morceaux.a.concat(morceaux.b).forEach(function(r){ m[r.id] = r; }); S.liste = Object.keys(m).map(function(k){ return m[k]; }); S.erreur = ''; rendre(); }
+      var morceaux = { a:[], b:[], c:[] };
+      function fusion(){ var m = {}; morceaux.a.concat(morceaux.b, morceaux.c).forEach(function(r){ m[r.id] = r; }); S.liste = Object.keys(m).map(function(k){ return m[k]; }).filter(function(r){ return S.tous || !cachePour(r, S.agent); }); S.erreur = ''; rendre(); }
       function erreur(e){ S.erreur = (e && e.code === 'permission-denied') ? 'Lecture refusée : la règle Firestore « vortexnova_rdv » n\'est pas encore ajoutée (voir regle-firestore-rdv.txt).' : String(e && e.message || e); rendre(); }
       function ecoute(q, cle){ return q.onSnapshot(function(snap){ var l = []; snap.forEach(function(d){ var v = lire(d); if(v) l.push(v); }); morceaux[cle] = l; fusion(); }, erreur); }
       if(S.tous){ S.unsub = ecoute(db.collection(COLL), 'a'); }
       else {
         var u1 = ecoute(db.collection(COLL).where('agent', '==', S.agent), 'a');          // les rendez-vous qui me concernent
         var u2 = ecoute(db.collection(COLL).where('creePar', '==', S.agent), 'b');        // ceux que j'ai pris pour d'autres agents
-        S.unsub = function(){ try{ u1(); }catch(e){} try{ u2(); }catch(e){} };
+        var u3 = ecoute(db.collection(COLL).where('sup', '==', S.agent), 'c');            // ceux qu'on m'a confiés (superviseur)
+        S.unsub = function(){ try{ u1(); }catch(e){} try{ u2(); }catch(e){} try{ u3(); }catch(e){} };
       }
     }catch(e){ S.erreur = String(e && e.message || e); rendre(); }
   }
@@ -45699,7 +45789,8 @@ async function forcerAffichage(id){
 
   async function peuplerSelect(){
     var sel = document.getElementById('rdvAgentSelect'); if(!sel) return;
-    var prev = sel.value, noms = await preneurs();
+    var prev = sel.value, noms = (await preneurs()).slice();
+    superviseurs().forEach(function(n){ if(noms.indexOf(n) < 0) noms.push(n); });
     var html = '<option value="">— Sélectionne ton nom —</option>';
     var admin = document.getElementById('adminPanel') && document.getElementById('adminPanel').style.display === 'block';
     if(admin) html += '<option value="__tous__">👑 Tous les agents (admin)</option>';
@@ -45736,6 +45827,11 @@ async function forcerAffichage(id){
       acts = '<button class="rdv-btn rdv-btn-main" onclick="rdvAction(\'' + r.id + '\',\'retenter\')">🔁 Retenter</button>' +
              '<button class="rdv-btn" onclick="rdvAction(\'' + r.id + '\',\'annule\')">🗄 Archiver</button>';
     }
+    var estSup = !!(S.agent && r.sup === S.agent);
+    if(estSup && (actif || r.statut === 'a_decider')){
+      acts = Object.keys(SUP_RES).map(function(k){ return '<button class="rdv-btn' + (k === 'vente' ? ' rdv-btn-ok' : k === 'injoignable' ? ' rdv-btn-warn' : '') + '" onclick="rdvSup(\'' + r.id + '\',\'' + k + '\')">' + SUP_RES[k] + '</button>'; }).join('') +
+             '<button class="rdv-btn" onclick="rdvModifier(\'' + r.id + '\')">✏️</button>';
+    }
     var fr = hhmmDe(t, 'fr'), ma = hhmmDe(t, 'ma');
     // r383 — la DATE sur chaque carte (avant : seulement dans les titres de jour de la vue « À venir »).
     var jMa = jourDe(t, 'ma'), jFr = jourDe(t, 'fr');
@@ -45747,11 +45843,17 @@ async function forcerAffichage(id){
     if(r.tentatives && r.tentatives.length){
       histo = '🔁 ' + r.tentatives.map(function(d, i){ return (i === 0 ? '1er appel prévu le ' : 'relance ' + i + ' le ') + courtDate(new Date(d).getTime()); }).join(' → ') + ' → maintenant : ' + courtDate(t);
     }
+    var bandeau = '';
+    if(r.sup){
+      bandeau = '<div class="rdv-meta" style="margin-top:4px;color:#e5a83d;font-weight:700;">' +
+        (S.tous ? '👔 Confié à ' + E(r.sup) : estSup ? '👔 Confié à toi · agent : ' + E(r.agent) : '⚠️ Le superviseur (' + E(r.sup) + ') est dessus aussi') + '</div>' +
+        (r.supHisto || []).map(function(x){ return '<div class="rdv-meta" style="color:var(--text);">👔 ' + E(x.par) + ' : ' + (SUP_RES[x.resultat] || '') + (x.note ? ' · 📝 ' + E(x.note) : '') + ' · le ' + courtDate(new Date(x.le).getTime()) + '</div>'; }).join('');
+    }
     return '<div class="' + cls + '">' +
       '<div class="rdv-h"><b>' + ma + '</b><span>Maroc · ' + fr + ' France</span><span style="display:block;margin-top:3px;font-weight:700;color:var(--text);">' + dateLib + '</span></div>' +
       '<div><div class="rdv-nom">' + E(r.contact || 'Client') + statutLib(r) + '<span class="rdv-tag">' + (r.fournisseur === 'Ohm' ? '🔵 Ohm' : '🟢 ilek') + '</span>' + (r.relances ? '<span class="rdv-tag">🔁 relance ' + r.relances + '/3</span>' : '') + '</div>' +
         (r.tel ? '<div class="rdv-tel"><a href="tel:' + E(String(r.tel).replace(/[^0-9+]/g, '')) + '">📞 ' + E(r.tel) + '</a></div>' : '') +
-        '<div class="rdv-meta">' + ((S.tous || (S.agent && r.agent !== S.agent)) ? '👤 Pour ' + E(r.agent) + (r.creePar && r.creePar !== r.agent ? ' (pris par ' + E(r.creePar) + ')' : '') + ' · ' : (r.creePar && r.creePar !== r.agent ? 'Pris par ' + E(r.creePar) + ' · ' : '')) + (r.duree || 15) + ' min' + (r.note ? ' · 📝 ' + E(r.note) : '') + (priseLe ? ' · ' + priseLe : '') + '</div>' + (histo ? '<div class="rdv-meta" style="margin-top:3px;">' + histo + '</div>' : '') + '</div>' +
+        '<div class="rdv-meta">' + ((S.tous || (S.agent && r.agent !== S.agent)) ? '👤 Pour ' + E(r.agent) + (r.creePar && r.creePar !== r.agent ? ' (pris par ' + E(r.creePar) + ')' : '') + ' · ' : (r.creePar && r.creePar !== r.agent ? 'Pris par ' + E(r.creePar) + ' · ' : '')) + (r.duree || 15) + ' min' + (r.note ? ' · 📝 ' + E(r.note) : '') + (priseLe ? ' · ' + priseLe : '') + '</div>' + (histo ? '<div class="rdv-meta" style="margin-top:3px;">' + histo + '</div>' : '') + bandeau + '</div>' +
       '<div class="rdv-acts">' + acts + '</div></div>';
   }
   function rendre(){
@@ -45789,6 +45891,7 @@ async function forcerAffichage(id){
       });
       if(rien && !retard.length && !aDecider.length && S.vue !== 'sem' && S.vue !== 'auj') h = '<div class="rdv-vide">Aucun rendez-vous à venir.</div>';
     }
+    if(S.tous && S.vue !== 'passe') h = '<div style="margin-bottom:10px;"><button class="rdv-btn rdv-btn-main" onclick="rdvConfier()">📤 Confier au superviseur</button></div>' + h;
     box.innerHTML = h;
   }
   window.rdvVue = function(v){ S.vue = v; rendre(); };
@@ -45862,6 +45965,7 @@ async function forcerAffichage(id){
       if(action === 'annule'){ if(!(await uiAsk('Annuler ce rendez-vous avec ' + (r.contact || 'ce client') + ' ?'))) return; r.statut = 'annule'; await ecrire(r); toast('Rendez-vous annulé'); return; }
       if(action === 'injoignable' || action === 'retenter'){
         var relances = action === 'retenter' ? Math.max(0, (r.relances || 3) - 1) : (r.relances || 0);
+        if(r.sup && action === 'injoignable') r.supCache = true;      // r427 : injoignable → seul le superviseur le garde
         if(action === 'injoignable' && relances >= 3){
           r.statut = 'a_decider'; r.alerteEnvoyee = false; await ecrire(r);
           toast('⚠️ 3 relances sans réponse : c\'est à toi de décider (une alerte part sur Telegram).', 'warn'); return;
@@ -45873,12 +45977,74 @@ async function forcerAffichage(id){
         var n = { id: nouvelId(), agent: r.agent, contact: r.contact, tel: r.tel, note: r.note, duree: r.duree || 15, produit: 'ilek', fournisseur: r.fournisseur || 'ilek', statut: 'a_faire',
                   debut: new Date(t).toISOString(), relances: relances + 1, rappels: {}, tentatives: (r.tentatives || []).concat([r.debut]), parent: r.id,
                   creePar: r.creePar || r.agent, creeLe: new Date().toISOString() };
+        if(r.sup){ n.sup = r.sup; n.supLe = r.supLe; n.supCache = !!r.supCache; n.supHisto = r.supHisto || []; }
         if(action === 'injoignable'){ r.statut = 'injoignable'; r.reprogrammeVers = n.id; await ecrire(r); }
         else { r.statut = 'annule'; await ecrire(r); }
         await ecrire(n);
         toast('📅 Reprogrammé : ' + libJour(jourDe(t, 'ma')) + ' à ' + hhmmDe(t, 'ma') + ' (Maroc) · ' + hhmmDe(t, 'fr') + ' en France', 'ok');
       }
     }catch(e){ console.warn(e); toast('⚠️ Action impossible : ' + (e && e.message || e), 'warn'); }
+  };
+
+  // ───────── r427 — le superviseur dit ce que l'appel a donné ─────────
+  window.rdvSup = async function(id, resultat){
+    var r = S.liste.filter(function(x){ return x.id === id; })[0];
+    if(!r || !S.agent || r.sup !== S.agent) return;
+    var note = await uiPrompt(SUP_RES[resultat] + ' — ' + (r.contact || 'client') + '\n\nNote (facultative) : ce que le client a dit.', '');
+    if(note === null) return;
+    r.supHisto = (r.supHisto || []).concat([{ resultat: resultat, note: String(note).trim(), le: new Date().toISOString(), par: S.agent }]);
+    if(resultat === 'injoignable'){ await rdvAction(id, 'injoignable'); return; }
+    try{
+      if(resultat === 'rappeler'){ r.statut = 'a_faire'; await ecrire(r); toast('Choisis maintenant le jour et l\'heure du rappel.'); await rdvOuvrirForm(id); return; }
+      r.statut = 'fait'; r.faitLe = new Date().toISOString(); await ecrire(r); toast('✅ Enregistré : ' + SUP_RES[resultat]);
+    }catch(e){ console.warn(e); toast('⚠️ Action impossible : ' + (e && e.message || e), 'warn'); }
+  };
+
+  // ───────── r427 — l'admin confie les rendez-vous au superviseur ─────────
+  window.rdvConfier = function(){
+    if(!S.tous) return;
+    var sups = superviseurs();
+    if(!sups.length){ toast('⚠️ Aucun superviseur déclaré dans les réglages.', 'warn'); return; }
+    var ouverts = S.liste.filter(function(r){ return r.statut === 'a_faire' || r.statut === 'a_decider'; });
+    var agents = []; ouverts.forEach(function(r){ if(agents.indexOf(r.agent) < 0) agents.push(r.agent); }); agents.sort();
+    var caseA = function(g, v, lib){ return '<label style="display:flex;gap:8px;align-items:center;text-align:left;margin:4px 0;"><input type="checkbox" style="width:auto;" data-g="' + g + '" value="' + E(v) + '" checked> ' + E(lib) + '</label>'; };
+    var ancien = document.getElementById('uiModalFond'); if(ancien) ancien.remove();
+    var fond = document.createElement('div'); fond.id = 'uiModalFond';
+    fond.innerHTML = '<div class="ui-modal info" role="dialog" aria-modal="true"><h3>📤 Confier au superviseur</h3>' +
+      '<select class="ui-input" id="rdvSupChoix">' + sups.map(function(n){ return '<option value="' + E(n) + '">' + E(n) + '</option>'; }).join('') + '</select>' +
+      '<p class="ui-texte">Les rendez-vous de :</p>' + agents.map(function(a){ return caseA('a', a, a); }).join('') +
+      '<p class="ui-texte">Lesquels :</p>' + caseA('t', 'retard', 'En retard') + caseA('t', 'avenir', 'À venir') + caseA('t', 'decider', 'Sans réponse après 3 relances') +
+      '<p class="ui-texte" id="rdvSupNb" style="font-weight:800;"></p>' +
+      '<div class="ui-actions"><button type="button" class="ui-non">Annuler</button><button type="button" class="ui-oui">Confier</button></div></div>';
+    document.body.appendChild(fond);
+    var coches = function(g){ return Array.prototype.map.call(fond.querySelectorAll('input[data-g="' + g + '"]:checked'), function(i){ return i.value; }); };
+    function choisis(){
+      var sup = fond.querySelector('#rdvSupChoix').value, ag = coches('a'), types = coches('t'), now = Date.now();
+      return ouverts.filter(function(r){
+        var type = r.statut === 'a_decider' ? 'decider' : (new Date(r.debut).getTime() < now - 5*60000 ? 'retard' : 'avenir');
+        return r.agent !== sup && r.sup !== sup && ag.indexOf(r.agent) >= 0 && types.indexOf(type) >= 0;
+      });
+    }
+    function compter(){ var n = choisis().length; fond.querySelector('#rdvSupNb').textContent = n + ' rendez-vous à confier'; }
+    fond.addEventListener('change', compter); compter();
+    fond.querySelector('.ui-non').onclick = function(){ fond.remove(); };
+    fond.querySelector('.ui-oui').onclick = async function(){
+      var sup = fond.querySelector('#rdvSupChoix').value, l = choisis(), le = new Date().toISOString(), faits = 0;
+      fond.remove();
+      if(!l.length){ toast('Aucun rendez-vous à confier.', 'warn'); return; }
+      var parId = {}; S.liste.forEach(function(r){ parId[r.id] = r; });
+      try{
+        for(var i = 0; i < l.length; i++){
+          var r = l[i];
+          r.sup = sup; r.supLe = le; r.supCache = (r.relances || 0) > 0 || r.statut === 'a_decider';
+          await ecrire(r); faits++;
+          // les appels précédents du même client (marqués injoignables) disparaissent aussi chez l'agent
+          if(r.supCache){ var p = parId[r.parent], garde = 0; while(p && garde++ < 10){ p.sup = sup; p.supLe = le; p.supCache = true; await ecrire(p); p = parId[p.parent]; } }
+        }
+        toast('📤 ' + faits + ' rendez-vous confiés à ' + sup);
+        try{ logAudit('Admin', 'Rendez-vous confiés au superviseur', faits + ' rendez-vous → ' + sup); }catch(e){}
+      }catch(e){ console.warn(e); toast('⚠️ ' + faits + ' confié(s), puis erreur : ' + (e && e.message || e), 'warn'); }
+    };
   };
 
   // ───────── fond : pastille sur l'onglet, rappel du matin, alerte à 5 minutes ─────────
@@ -45888,10 +46054,14 @@ async function forcerAffichage(id){
     B.agent = agent; B.liste = [];
     if(!agent || !firebaseReady) { badge(); return; }
     try{
-      B.unsub = db.collection(COLL).where('agent', '==', agent).onSnapshot(function(snap){
+      var deux = { a:[], c:[] };
+      var suivre = function(champ, cle){ return db.collection(COLL).where(champ, '==', agent).onSnapshot(function(snap){
         var l = []; snap.forEach(function(d){ var v = lire(d); if(v) l.push(v); });
-        B.liste = l; B.charge = true; badge(); matin();
-      }, function(){ B.charge = false; });
+        deux[cle] = l; var m = {}; deux.a.concat(deux.c).forEach(function(r){ if(!cachePour(r, agent)) m[r.id] = r; });
+        B.liste = Object.keys(m).map(function(k){ return m[k]; }); B.charge = true; badge(); matin();
+      }, function(){ B.charge = false; }); };
+      var v1 = suivre('agent', 'a'), v2 = suivre('sup', 'c');
+      B.unsub = function(){ try{ v1(); }catch(e){} try{ v2(); }catch(e){} };
     }catch(e){}
   }
   function badge(){
@@ -45930,7 +46100,7 @@ async function forcerAffichage(id){
   function veille(){
     try{
       var ag = (typeof currentAgent !== 'undefined' && currentAgent) ? currentAgent : null;
-      Promise.all([preneurs(), beneficiaires()]).then(function(r){ bAbonner(ag && (r[0].indexOf(ag) >= 0 || r[1].indexOf(ag) >= 0) ? ag : null); }).catch(function(){});
+      Promise.all([preneurs(), beneficiaires()]).then(function(r){ bAbonner(ag && (r[0].indexOf(ag) >= 0 || r[1].indexOf(ag) >= 0 || superviseurs().indexOf(ag) >= 0) ? ag : null); }).catch(function(){});
       var now = Date.now();
       B.liste.forEach(function(r){
         if(r.statut !== 'a_faire') return;
