@@ -3648,7 +3648,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-08-r430';
+const APP_VERSION = '2026-12-11-r431';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -41846,7 +41846,7 @@ async function renderAssistanceHistory(){
         ? '<div class="ct-actions"><button type="button" class="ct-btn" onclick="ctAnnuler(\'' + esc(x._key) + '\')">Annuler l\'envoi</button></div>' : '';
       return '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + '#' + esc(c.numero) + ' · ' + esc(nomChamps(c)) +
         '</b><span class="ct-badge" style="color:' + s.color + ';">' + s.label + '</span></div>' +
-        '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Envoyé le ' + esc(jourHeure(x.creeLe)) + '</div>' + note + annul + '</div>';
+        '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Envoyé le ' + esc(jourHeure(x.creeLe)) + refCmHtml(c) + '</div>' + note + annul + '</div>';
     }).join('');
   }
 
@@ -42286,11 +42286,12 @@ async function renderAssistanceHistory(){
     return f;
   }
 
+  function refCmHtml(c){ return (c && c.fournisseur === 'Ohm') ? ' · réf. client <b>' + esc(c.refClient || '— absente') + '</b>' : ''; }
   function boChamps(x){
     var c = x.champs || {};
     function l(nom, val){ return '<div><span>' + nom + '</span>' + esc(val) + '</div>'; }
     if(c.produit === 'Ilek') return '<div class="ct-fields">' +
-      l('Fait le', isoVersFr(c.date)) + (c.dateActivation ? l('Activation demandée', isoVersFr(c.dateActivation)) : '') + l('Produit', (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type)) + (c.option ? l('Option', c.option) : '') + (c.type === 'dual' ? l('N° contrat électricité', c.numero) + l('N° contrat gaz', c.numeroGaz) : l('N° de contrat', c.numero)) +
+      l('Fait le', isoVersFr(c.date)) + (c.dateActivation ? l('Activation demandée', isoVersFr(c.dateActivation)) : '') + l('Produit', (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type)) + (c.option ? l('Option', c.option) : '') + (c.type === 'dual' ? l('N° contrat électricité', c.numero) + l('N° contrat gaz', c.numeroGaz) : l('N° de contrat', c.numero)) + (c.fournisseur === 'Ohm' ? l('Référence client', c.refClient || '— absente') : '') +
       l('Client', nomChamps(c)) + (c.ageConfirme ? l('Âge', 'Confirmé : 18 à 75 ans') : l('Naissance', isoVersFr(c.naissance))) + (c.puissance ? l('Puissance', c.puissance + ' kVA') : '') + (c.car ? l('CAR (gaz)', c.car + ' kWh/an') : '') +
       l('Téléphone', c.telephone) + l('Email', c.email) + l('Adresse', c.adresse) + l('Vendeur', c.vendeur) + '</div>';
     return '<div class="ct-fields">' +
@@ -42487,7 +42488,7 @@ async function renderAssistanceHistory(){
         var k = esc(x._key), d = x.doubleSignature, a = d.annulation, etat = a.etat, ou = fournisseurDe(x) === 'ohm' ? 'Ohm' : 'ilek';
         var lib = { a_demander:'<b style="color:var(--red);">⏳ À demander</b>', demandee:'<b style="color:var(--amber);">📨 Demandée</b>', confirmee:'<b style="color:var(--green);">✔ Confirmée</b>' }[etat] || etat;
         h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + '#' + esc(x.champs.numero) + ' · ' + esc(nomChamps(x.champs)) + '</b><span class="ct-badge">' + lib + '</span></div>' +
-             '<div style="font-size:13px;margin-top:6px;">À faire annuler chez <b>' + ou + '</b> · vendeur <b>' + esc(x.agent) + '</b> · activation demandée ' + esc(x.champs.dateActivation ? isoVersFr(x.champs.dateActivation) : '—') + '</div>' +
+             '<div style="font-size:13px;margin-top:6px;">À faire annuler chez <b>' + ou + '</b> · vendeur <b>' + esc(x.agent) + '</b> · activation demandée ' + esc(x.champs.dateActivation ? isoVersFr(x.champs.dateActivation) : '—') + refCmHtml(x.champs) + '</div>' +
              '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Le client est déjà actif chez ' + (d.avec.fournisseur === 'ohm' ? 'Ohm' : 'ilek') + (d.avec.numero ? ' (#' + esc(d.avec.numero) + ')' : '') + ' · décidé par ' + esc(d.par) + ' le ' + esc(jourHeure(d.le)) + '</div>' +
              '<div class="ct-actions">' +
              (etat === 'a_demander' ? '<button type="button" class="ct-btn ok" onclick="boAnnulEtat(\'' + k + '\',\'demandee\')">📨 J\'ai demandé l\'annulation</button>' : '') +
@@ -42510,7 +42511,7 @@ async function renderAssistanceHistory(){
         if(produitDe(x) === 'ilek') dest = x.statut === 'conforme' ? (fournisseurDe(x) === 'ohm' ? '➡️ OHM : même Telegram qu\'ILEK + onglet Ohm du tableau' : '➡️ ILEK : Telegram ILEK + onglet Ilek du tableau') : '🚫 Ne part nulle part (Ilek : seuls les contrats validés partent)';
         h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + '#' + esc(x.champs.numero) + ' · ' + esc(nomChamps(x.champs)) +
              '</b><span class="ct-badge" style="color:' + s.color + ';">' + s.label + '</span></div>' +
-             '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Vendeur : <b>' + esc(x.agent) + '</b> · traité par ' + esc(x.decidePar) + ' le ' + esc(jourHeure(x.decideLe)) + '</div>' +
+             '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Vendeur : <b>' + esc(x.agent) + '</b> · traité par ' + esc(x.decidePar) + ' le ' + esc(jourHeure(x.decideLe)) + refCmHtml(x.champs) + '</div>' +
              '<div style="font-size:13px;margin-top:8px;">' + dest +
              (aEnvoyer ? (x.envoye ? ' — <b style="color:var(--green);">envoyé ✔</b>' : ' — <b style="color:var(--amber);">pas encore envoyé</b>') : '') + '</div>' +
              (x.commentaire ? '<div class="ct-note">💬 ' + esc(x.commentaire) + ' <i style="color:var(--muted);">(' + (x.commentaireVisible ? 'visible par l\'agent' : 'interne') + ')</i></div>' : '') +
@@ -43039,7 +43040,7 @@ async function renderAssistanceHistory(){
       adAg.trouves.forEach(function(x, i){
         var c = x.champs || {};
         h += '<div style="margin-top:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;font-size:13px;">' +
-          '<b>' + esc([c.nom, c.prenom].filter(Boolean).join(' ') || '?') + '</b> · n° ' + esc(String(c.numero || '—')) + (c.numeroGaz ? ' / gaz ' + esc(String(c.numeroGaz)) : '') + ' · ' + esc(TYPES_ILEK[c.type] || c.type || '') + ' · ' + esc(isoVersFr(c.date)) +
+          '<b>' + esc([c.nom, c.prenom].filter(Boolean).join(' ') || '?') + '</b> · n° ' + esc(String(c.numero || '—')) + (c.numeroGaz ? ' / gaz ' + esc(String(c.numeroGaz)) : '') + ' · ' + esc(TYPES_ILEK[c.type] || c.type || '') + ' · ' + esc(isoVersFr(c.date)) + refCmHtml(c) +
           '<div style="margin-top:4px;">Agent actuel : <b>' + esc(x.agent || '?') + '</b> · statut : ' + esc(x.statut || '?') + '</div>' +
           '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center;"><span>Nouvel agent :</span><select id="adAgNouveau' + i + '" style="padding:6px 8px;">' +
           agents.map(function(a){ return '<option value="' + esc(a) + '"' + (a === x.agent ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>' +
@@ -43057,7 +43058,7 @@ async function renderAssistanceHistory(){
     try{ tous = await ilekContratsTous(); }catch(e){ adAg.msg = 'Lecture impossible : ' + (e && e.message ? e.message : e); adRendre(); return; }
     adAg.trouves = tous.filter(function(x){
       var c = x.champs || {}, z = function(t){ return String(t == null ? '' : t).toLowerCase().replace(/[^a-z0-9]/g, ''); };
-      return [c.numero, c.numeroGaz, c.nom, c.prenom, (c.nom || '') + (c.prenom || ''), (c.prenom || '') + (c.nom || '')].some(function(t){ return z(t) && z(t).indexOf(q) >= 0; });
+      return [c.numero, c.numeroGaz, c.refClient, c.nom, c.prenom, (c.nom || '') + (c.prenom || ''), (c.prenom || '') + (c.nom || '')].some(function(t){ return z(t) && z(t).indexOf(q) >= 0; });
     }).slice(0, 20);
     adRendre();
   };
@@ -44930,7 +44931,7 @@ async function renderAssistanceHistory(){
       var trouves = tous.filter(function(v){
         if(typeof isTestAgentName === 'function' && isTestAgentName(v.agent)) return false;
         var c = v.champs || {};
-        return ilekNormNom([c.numero, c.numeroGaz, c.nom, c.prenom, c.telephone, c.email, v.agent].join(' ')).indexOf(q) >= 0;
+        return ilekNormNom([c.numero, c.numeroGaz, c.refClient, c.nom, c.prenom, c.telephone, c.email, v.agent].join(' ')).indexOf(q) >= 0;
       });
       var valides = trouves.filter(function(v){ return v.statut === 'conforme'; });
       var pasValides = trouves.length - valides.length;
@@ -44945,7 +44946,7 @@ async function renderAssistanceHistory(){
           var deja = T.rows.filter(function(r){ return nums.some(function(n){ return ilekNormNum(n) === ilekNormNum(r.numero); }); });
           h += '<div style="margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:10px;">' +
             '<div><b>' + esc(nomChamps(c) || '—') + '</b> — ' + esc(v.agent) + ' · ' + (dual ? 'Dual (2 énergies)' : (c.type === 'gaz' ? 'Gaz' : 'Électricité')) + ' · ' + esc(String(c.date || '').split('-').reverse().join('/')) + '</div>' +
-            '<div style="font-size:12px;color:var(--muted);">N° ' + nums.map(esc).join(' · ') + '</div>';
+            '<div style="font-size:12px;color:var(--muted);">N° ' + nums.map(esc).join(' · ') + refCmHtml(c) + '</div>';
           if(deja.length) h += '<div style="margin-top:6px;font-size:12.5px;">' + deja.map(function(r){ return '<div>⚠️ Déjà retiré : #' + esc(r.numero) + ' — ' + esc(ilekMotifLib(r.motif)) + (r.energie ? ' (' + esc(r.energie) + ')' : '') + ' sur ' + esc(r.mois) + (r.commentaire ? ' · « ' + esc(r.commentaire) + ' »' : '') + ' <button type="button" class="ct-btn" style="padding:2px 8px;font-size:12px;" data-n="' + esc(r.numero) + '" onclick="adIlekRetirer(this.getAttribute(\'data-n\')).then(function(){ilekManuelRendre();})">✖ Retirer</button></div>'; }).join('') + '</div>';
           var restant = nums.length - deja.length;
           if(restant > 0 || (!dual && !deja.length)){
