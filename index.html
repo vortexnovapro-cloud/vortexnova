@@ -3648,7 +3648,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-11-r431';
+const APP_VERSION = '2026-12-11-r432';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -42287,11 +42287,19 @@ async function renderAssistanceHistory(){
   }
 
   function refCmHtml(c){ return (c && c.fournisseur === 'Ohm') ? ' · réf. client <b>' + esc(c.refClient || '— absente') + '</b>' : ''; }
-  function boChamps(x){
+  // r432 — contrats d'énergie : les numéros en grandes cases (À vérifier, Traités, Annulations).
+  function casesNumeros(c){
+    if(!c || c.produit !== 'Ilek') return '';
+    function k(nom, val){ return '<div style="background:rgba(127,127,127,.12);border:1px solid var(--border);border-radius:10px;padding:10px 12px;min-width:0;"><div style="font-size:12px;color:var(--muted);">' + nom + '</div><div style="font-family:Consolas,monospace;font-size:19px;font-weight:700;overflow-wrap:anywhere;">' + esc(val || '— absent') + '</div></div>'; }
+    return '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:10px;">' +
+      k('N° de contrat', c.numero) + (c.type === 'dual' ? k('N° gaz', c.numeroGaz) : '') + (c.fournisseur === 'Ohm' ? k('Référence client', c.refClient) : '') + '</div>';
+  }
+  function titreContrat(x){ var c = x.champs || {}; return (c.produit === 'Ilek' ? '' : '#' + esc(c.numero) + ' · ') + esc(nomChamps(c)); }
+  function boChamps(x, sansNumeros){
     var c = x.champs || {};
     function l(nom, val){ return '<div><span>' + nom + '</span>' + esc(val) + '</div>'; }
     if(c.produit === 'Ilek') return '<div class="ct-fields">' +
-      l('Fait le', isoVersFr(c.date)) + (c.dateActivation ? l('Activation demandée', isoVersFr(c.dateActivation)) : '') + l('Produit', (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type)) + (c.option ? l('Option', c.option) : '') + (c.type === 'dual' ? l('N° contrat électricité', c.numero) + l('N° contrat gaz', c.numeroGaz) : l('N° de contrat', c.numero)) + (c.fournisseur === 'Ohm' ? l('Référence client', c.refClient || '— absente') : '') +
+      l('Fait le', isoVersFr(c.date)) + (c.dateActivation ? l('Activation demandée', isoVersFr(c.dateActivation)) : '') + l('Produit', (c.fournisseur === 'Ohm' ? 'OHM ' + c.offreLib + ' — ' : 'ILEK — ') + (TYPES_ILEK[c.type] || c.type)) + (c.option ? l('Option', c.option) : '') + (sansNumeros ? '' : (c.type === 'dual' ? l('N° contrat électricité', c.numero) + l('N° contrat gaz', c.numeroGaz) : l('N° de contrat', c.numero)) + (c.fournisseur === 'Ohm' ? l('Référence client', c.refClient || '— absente') : '')) +
       l('Client', nomChamps(c)) + (c.ageConfirme ? l('Âge', 'Confirmé : 18 à 75 ans') : l('Naissance', isoVersFr(c.naissance))) + (c.puissance ? l('Puissance', c.puissance + ' kVA') : '') + (c.car ? l('CAR (gaz)', c.car + ' kWh/an') : '') +
       l('Téléphone', c.telephone) + l('Email', c.email) + l('Adresse', c.adresse) + l('Vendeur', c.vendeur) + '</div>';
     return '<div class="ct-fields">' +
@@ -42462,11 +42470,11 @@ async function renderAssistanceHistory(){
         var k = esc(cur._key), b = boBrouillons[cur._key] || {}, f = boDrapeaux(cur);
         h += '<div class="bo-detail">' +
           '<div class="bo-prodband ' + fournisseurDe(cur) + '">' + (fournisseurDe(cur) === 'ohm' ? '🔵 OHM ' + esc(cur.champs.offreLib || '') + ' — ' + esc(TYPES_ILEK[cur.champs.type] || '') : produitDe(cur) === 'ilek' ? '🟢 ILEK — ' + esc(TYPES_ILEK[cur.champs.type] || '') : '🔵 PRIME') + '</div>' +
-          '<div class="bo-big">#' + esc(cur.champs.numero) + ' · ' + esc(nomChamps(cur.champs)) + '</div>' +
+          '<div class="bo-big">' + titreContrat(cur) + '</div>' + casesNumeros(cur.champs) +
           '<div class="bo-sub">Envoyé par <b>' + esc(cur.agent) + '</b> à ' + esc(heure(cur.creeLe)) + ' · en attente depuis ' + esc(attenteTexte(cur.creeLe)) + '</div>';
         if(f.length) h += f.map(function(d){ return '<span class="ct-flag' + (d.w ? ' warn' : '') + '" style="display:block;margin-top:8px;">' + d.t + '</span>'; }).join('');
         else h += '<div class="bo-ok">✔ Rien à signaler sur ce contrat</div>';
-        h += boComparaisonHtml(cur) + boChamps(cur) +
+        h += boComparaisonHtml(cur) + boChamps(cur, true) +
           (produitDe(cur) === 'ilek' ? '<button type="button" class="ct-btn" style="margin-top:12px;" title="Corriger le numéro du contrat sans le refaire" onclick="boCorrigerNumero(\'' + k + '\')">✏️ Corriger le numéro</button>' : '') +
           '<div class="ct-field" style="margin-top:16px;"><label>Commentaire (facultatif)</label>' +
           '<div class="bo-chips">' + BO_MOTIFS.map(function(m){ return '<button type="button" class="bo-chip" title="Ajoute ce motif au commentaire (tu peux en cliquer plusieurs ou écrire ton texte)" data-t="' + esc(m) + '" onclick="boChip(\'' + k + '\',this.dataset.t)">+ ' + esc(m) + '</button>'; }).join('') + '</div>' +
@@ -42487,8 +42495,8 @@ async function renderAssistanceHistory(){
       an.forEach(function(x){
         var k = esc(x._key), d = x.doubleSignature, a = d.annulation, etat = a.etat, ou = fournisseurDe(x) === 'ohm' ? 'Ohm' : 'ilek';
         var lib = { a_demander:'<b style="color:var(--red);">⏳ À demander</b>', demandee:'<b style="color:var(--amber);">📨 Demandée</b>', confirmee:'<b style="color:var(--green);">✔ Confirmée</b>' }[etat] || etat;
-        h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + '#' + esc(x.champs.numero) + ' · ' + esc(nomChamps(x.champs)) + '</b><span class="ct-badge">' + lib + '</span></div>' +
-             '<div style="font-size:13px;margin-top:6px;">À faire annuler chez <b>' + ou + '</b> · vendeur <b>' + esc(x.agent) + '</b> · activation demandée ' + esc(x.champs.dateActivation ? isoVersFr(x.champs.dateActivation) : '—') + refCmHtml(x.champs) + '</div>' +
+        h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + titreContrat(x) + '</b><span class="ct-badge">' + lib + '</span></div>' + casesNumeros(x.champs) +
+             '<div style="font-size:13px;margin-top:6px;">À faire annuler chez <b>' + ou + '</b> · vendeur <b>' + esc(x.agent) + '</b> · activation demandée ' + esc(x.champs.dateActivation ? isoVersFr(x.champs.dateActivation) : '—') + '</div>' +
              '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Le client est déjà actif chez ' + (d.avec.fournisseur === 'ohm' ? 'Ohm' : 'ilek') + (d.avec.numero ? ' (#' + esc(d.avec.numero) + ')' : '') + ' · décidé par ' + esc(d.par) + ' le ' + esc(jourHeure(d.le)) + '</div>' +
              '<div class="ct-actions">' +
              (etat === 'a_demander' ? '<button type="button" class="ct-btn ok" onclick="boAnnulEtat(\'' + k + '\',\'demandee\')">📨 J\'ai demandé l\'annulation</button>' : '') +
@@ -42509,9 +42517,9 @@ async function renderAssistanceHistory(){
         var k = esc(x._key), s = STATUTS[x.statut] || STATUTS.attente, dest = DESTINATION[x.statut] || '';
         var aEnvoyer = (x.statut === 'conforme' || x.statut === 'non_conforme');
         if(produitDe(x) === 'ilek') dest = x.statut === 'conforme' ? (fournisseurDe(x) === 'ohm' ? '➡️ OHM : même Telegram qu\'ILEK + onglet Ohm du tableau' : '➡️ ILEK : Telegram ILEK + onglet Ilek du tableau') : '🚫 Ne part nulle part (Ilek : seuls les contrats validés partent)';
-        h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + '#' + esc(x.champs.numero) + ' · ' + esc(nomChamps(x.champs)) +
-             '</b><span class="ct-badge" style="color:' + s.color + ';">' + s.label + '</span></div>' +
-             '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Vendeur : <b>' + esc(x.agent) + '</b> · traité par ' + esc(x.decidePar) + ' le ' + esc(jourHeure(x.decideLe)) + refCmHtml(x.champs) + '</div>' +
+        h += '<div class="ct-item"><div class="ct-item-head"><b>' + pillProduit(x) + titreContrat(x) +
+             '</b><span class="ct-badge" style="color:' + s.color + ';">' + s.label + '</span></div>' + casesNumeros(x.champs) +
+             '<div style="font-size:12px;color:var(--muted);margin-top:4px;">Vendeur : <b>' + esc(x.agent) + '</b> · traité par ' + esc(x.decidePar) + ' le ' + esc(jourHeure(x.decideLe)) + '</div>' +
              '<div style="font-size:13px;margin-top:8px;">' + dest +
              (aEnvoyer ? (x.envoye ? ' — <b style="color:var(--green);">envoyé ✔</b>' : ' — <b style="color:var(--amber);">pas encore envoyé</b>') : '') + '</div>' +
              (x.commentaire ? '<div class="ct-note">💬 ' + esc(x.commentaire) + ' <i style="color:var(--muted);">(' + (x.commentaireVisible ? 'visible par l\'agent' : 'interne') + ')</i></div>' : '') +
