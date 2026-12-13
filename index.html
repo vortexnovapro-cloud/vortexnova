@@ -493,6 +493,13 @@
   .rm-num{display:inline-flex;align-items:center;background:rgba(0,0,0,.3);border:1px solid var(--border);border-radius:9px;overflow:hidden;}
   .rm-num input{width:78px;background:none;border:0;color:var(--text);font-size:14px;font-weight:700;padding:7px 4px 7px 10px;text-align:right;outline:none;box-shadow:none;}
   .rm-num span{padding:0 10px 0 4px;color:var(--muted);font-size:12px;}
+  .rm-grands .rm-tab{flex:1;min-width:104px;font-size:15px;padding:11px 6px;} .rm-grands .rm-tab.on{background:#3b82f6;border-color:#3b82f6;color:#fff;}
+  .rm-fiche .st-ch-grp{display:flex;flex-wrap:wrap;gap:6px;border:0;} .rm-fiche .st-ch{border:1px solid var(--border);border-radius:9px;flex:1 1 45%;} .rm-grands .rm-tab small{display:block;font-weight:500;font-size:11.5px;opacity:.75;margin-top:3px;}
+  .rm-ligne{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;background:var(--panel,#172131);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-top:8px;color:var(--text);cursor:pointer;font-size:14.5px;}
+  .rm-ligne b{font-size:15.5px;} .rm-ligne .m{font-weight:900;white-space:nowrap;}
+  .rm-fiche{max-width:620px;} .rm-sec{margin-top:14px;} .rm-sec>h3{margin:0;font-size:15px;} .rm-paye{border:2px solid #22c55e;}
+  .rm-mod{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;margin-top:12px;}
+  .rm-coche{display:flex;gap:8px;align-items:center;margin:5px 0;font-size:13.5px;}
   .rm-hint{font-size:12px;color:var(--muted);margin-top:4px;}
   .rm-more{margin-top:8px;} .rm-more>summary::after{content:"";}
   #agentList{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:14px;}
@@ -2418,26 +2425,31 @@ async function tryDeviceGateAdmin(){
       <div class="admin-subview" id="admin-remu">
         <h2 class="rm-h1">💰 Rémunération</h2>
         <div class="section-sub">Ici, uniquement l'argent : combien gagne chaque agent. La situation de chaque agent (essai, formation, départ…) est dans l'onglet « 👥 Statuts ».</div>
-        <div class="rm-tabs">
-          <button type="button" class="rm-tab on prime" id="rmTabPrime" onclick="rmTab('prime')">🔵 PRIME</button>
-          <button type="button" class="rm-tab" id="rmTabIlek" onclick="rmTab('ilek')">🟢 ILEK</button>
+        <div class="rm-tabs rm-grands">
+          <button type="button" class="rm-tab on" id="rmTabAgents" onclick="rmTab('agents')">👥 Les agents<small>combien touche chacun</small></button>
+          <button type="button" class="rm-tab" id="rmTabSalaires" onclick="rmTab('salaires')">💵 Les salaires<small>régler plusieurs agents d'un coup</small></button>
+          <button type="button" class="rm-tab" id="rmTabReste" onclick="rmTab('reste')">⚙️ Le reste<small>primes, mon argent, réglages</small></button>
+        </div>
+        <div class="rm-tabs" id="rmSousTabs" style="display:none;">
+          <button type="button" class="rm-tab prime" id="rmTabPrime" onclick="rmTab('prime')">🎁 Primes, superviseurs, mon argent</button>
+          <button type="button" class="rm-tab" id="rmTabIlek" onclick="rmTab('ilek')">🟢 Énergie (ILEK)</button>
           <button type="button" class="rm-tab" id="rmTabOhm" onclick="rmTab('ohm')">🔵 OHM</button>
           <button type="button" class="rm-tab" id="rmTabRetours" onclick="rmTab('retours')">📊 Stats retours &amp; rétractations</button>
           <button type="button" class="rm-tab" id="rmTabPoints" onclick="rmTab('points')">🧮 Points</button>
           <button type="button" class="rm-tab plus" id="rmTabPlus" onclick="rmTab('plus')">➕ Ajouter un fournisseur</button>
         </div>
-        <div class="rm-panel on" id="rmPanelPrime">
-<div class="settings-box">
-          <label>Rémunération par agent</label>
-          <div class="section-sub">Chaque agent peut avoir un fixe, des primes et un objectif différents — c'est toi qui gardes la main sur chaque montant.</div>
+        <div class="rm-panel on" id="rmPanelAgents">
+          <div id="agentPayTable" style="margin-top:12px;"></div>
+          <details style="margin-top:18px;"><summary style="cursor:pointer;font-weight:700;">ℹ️ Explications (salaires, « sans objectif », anciens agents)</summary>
+                    <div class="section-sub">Chaque agent peut avoir un fixe, des primes et un objectif différents — c'est toi qui gardes la main sur chaque montant.</div>
           <div class="section-sub" style="margin-top:-6px;">🎯 Le bouton « sans objectif » (à côté du nom de chaque agent dans Réglages → Agents) retire l'objectif mensuel obligatoire pour cet agent tout en gardant pointage, retards et prime d'assiduité normaux : il est payé dès le 1er contrat, avec le fixe et les primes que tu règles ici — un hybride salarié / indépendant, sans les côtés « indépendant » (pas de pointage, pas de suivi des retards) que tu ne veux pas forcément.</div>
-          <div id="agentPayTable" style="overflow-x:auto; margin-top:12px;"></div>
+          <div class="section-sub" style="margin-top:10px;">📦 Les <b>anciens agents</b> apparaissent en fin de liste, grisés. Renseigne-y les conditions qu'ils avaient <b>à l'époque</b> (fixe, primes, DH/contrat) : c'est ce qui rend justes les salaires historiques calculés dans Facturation → Historique. Ils ne sont jamais payés sur le mois en cours.</div>
+          </details>
+        </div>
+        <div class="rm-panel" id="rmPanelSalaires"><div id="modelesHote"></div></div>
+        <div class="rm-panel" id="rmPanelPrime">
+<div class="settings-box">
           <div id="cooptSuiviPrime" style="margin-top:18px; padding:12px 14px; border:1px solid var(--border); border-radius:11px;"></div>
-          <div class="section-sub" style="margin-top:10px;">📦 Les <b>anciens agents</b> apparaissent en fin de tableau, grisés. Renseigne-y les conditions qu'ils avaient <b>à l'époque</b> (fixe, primes, DH/contrat) : c'est ce qui rend justes les salaires historiques calculés dans Facturation → Historique. Ils ne sont jamais payés sur le mois en cours.</div>
-          <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-            <button onclick="saveProdConfig()" style="padding:10px 18px;border-radius:8px;border:none;background:var(--accent);color:white;font-weight:700;cursor:pointer;">Enregistrer tout</button>
-            <div class="save-note" id="prodSaveNote"></div>
-          </div>
         </div>
           <details class="rm-autres" ontoggle="if(this.open) rmChargerAutres()"><summary>🧰 Autres réglages d'argent (valeurs par défaut, supervision, ton chiffre d'affaires, charges, primes manuelles)</summary>
 <div class="settings-box">
@@ -2594,6 +2606,10 @@ async function tryDeviceGateAdmin(){
           <div id="manualPrimesList" style="margin-top:12px;"></div>
         </div>
           </details>
+          <div style="margin-top:14px; display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
+            <button onclick="saveProdConfig()" style="padding:10px 18px;border-radius:8px;border:none;background:var(--accent);color:white;font-weight:700;cursor:pointer;">Enregistrer tout</button>
+            <div class="save-note" id="prodSaveNote"></div>
+          </div>
         <div class="settings-box" style="border-color:rgba(255,215,0,0.4);">
           <label style="margin-bottom:6px;">📊 Prime de supervision — ajuster une journée</label>
           <div class="section-sub" style="margin-top:-6px;">Par défaut, le CRM décide seul : un superviseur présent et à l'heure touche sa prime, un superviseur absent ou en retard de plus de 10 minutes la perd, et sa part est partagée à parts égales entre les présents. Ici tu peux le contredire sur <b>une journée précise</b> : retirer sa prime à quelqu'un, la donner à quelqu'un que le CRM avait exclu, et surtout <b>choisir qui récupère la part retirée</b> au lieu du partage automatique.</div>
@@ -3648,7 +3664,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-11-r432';
+const APP_VERSION = '2026-12-13-r434';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -4552,7 +4568,7 @@ let configPriveeChargee = false;
 const CLE_CONFIG_PUBLIQUE = 'configPublic';
 // Les champs retirés de la copie publique. Tout le reste (agents, horaires, objectifs, barèmes de
 // paie affichés dans « Mon argent ») y figure : l'appli des agents en a besoin pour fonctionner.
-const CONFIG_CHAMPS_PRIVES = ['adminPassword', 'charges', 'customCharges', 'bossBonusPct', 'bossCommissionPerContract', 'bossReturnRatePct', 'ilekCaPatron', 'ohmCaPatron'];
+const CONFIG_CHAMPS_PRIVES = ['adminPassword', 'charges', 'customCharges', 'bossBonusPct', 'bossCommissionPerContract', 'bossReturnRatePct', 'ilekCaPatron', 'ohmCaPatron', 'modelesSalaire'];
 const PROD_CONFIG_CHAMPS_PRIVES = ['webhookSecret', 'webhookUrl'];
 // Résolue tout de suite si Firebase n'est pas configuré ; sinon résolue seulement une fois la connexion
 // anonyme établie (ou tentée) — le reste de l'appli (loadConfig, etc.) attend cette promesse avant de
@@ -5424,7 +5440,7 @@ async function loadConfig(){
 // DIRECTEMENT sur la paie : une découverte terminée sur un poste (agentsDecouverte /
 // agentsDecouverteEndDate) était réactivée par la première sauvegarde d'un onglet resté ouvert
 // ailleurs — et la découverte retire tout le fixe. Les mots de passe agents subissaient le même sort.
-const CONFIG_MERGE_DICT_FIELDS = ['agentsTest','agentsTerminated','agentsIndep','agentsSupervisor','agentsNoObjectif','agentsEnergieSeule','agentsEnergieAfficheAssist','agentsEnergieBonus','ilekSalaire',
+const CONFIG_MERGE_DICT_FIELDS = ['modelesSalaire','histoStatuts','agentsTest','agentsTerminated','agentsIndep','agentsSupervisor','agentsNoObjectif','agentsEnergieSeule','agentsEnergieAfficheAssist','agentsEnergieBonus','ilekSalaire',
   'agentsStatusLabel','agentsBackoffice','agentsADFTrainer','agentsEcoutesAutorisees','agentsStartDate',
   'assistanceMaxParAgent','agentsGaps',
   'agentsDecouverte','agentsDecouverteEndDate','agentsTraining','agentsProbation',
@@ -6270,6 +6286,8 @@ function renderAgentChips(){
         ${indep ? ROW('Compter et afficher sa carte','Décoché : carte en transparence pour toi seul, chiffre retiré du bilan et de l\'image', SW('toggleCarteIndep', !isCarteMasquee(name))) : ''}
         ${ROW('Sans objectif','Payé dès le 1er contrat', SW('toggleNoObjectif', noObj))}
         ${ROW('🧭 Que vend-il ?','Un seul réglage : il pilote aussi son autorisation Ilek', CHOIX3(name))}
+        <div class="st-row" style="border-bottom:none;padding-bottom:0;"><div class="st-lb"><b>🗓️ Historique</b></div></div>
+        <div data-statut-histo="${esc3(name).replace(/"/g,'&quot;')}" style="padding-left:12px;"><div class="st-row"><div class="st-lb"><span>⏳ Chargement…</span></div></div></div>
         ${isEnergieSeule(name) ? ROW('👁️ Afficher l\'assistance','Montrer ses blocs assistance dans son espace', SW('toggleEnergieAfficheAssist', !assistanceMasquee(name))) : ''}
         ${noObj ? ROW('Nom du statut affiché','Ex : Backoffice, Confirmé', VAL('editStatusLabel', esc3(getNoObjectifLabel(name)))) : ''}
         ${ROW('Découverte','Ne gagne rien, contrats comptés', SW('toggleDecouverte', inDecouverte))}
@@ -6300,6 +6318,7 @@ function renderAgentChips(){
       </div>`;
     list.appendChild(chip);
   });
+  statutRemplirCartes();
 }
 
 function hasNoObjectif(agent){
@@ -6399,7 +6418,147 @@ function reglPaie(quand){
   return o;
 }
 // Changement de PROFIL en cours de mois (depuis décembre) : les périodes du mois, chacune avec ses réglages. null = pas de changement.
+// ═══ r433 — HISTORIQUE DES STATUTS (« Que vend-il ? » avec ses dates) ═══
+// config.histoStatuts = { agent : [ { du:'AAAA-MM-JJ', c:'energie'|'energie_bonus'|'mixte'|'assistance'|'autre' } ] }
+// Ce qui est écrit ici est ce qui est payé : le fixe et les primes suivent ces dates. Les mois terminés ne se modifient pas.
+const STATUT_DEBUT = '2026-12-01';
+const STATUT_NOMS = { assistance:'📋 Assistance', mixte:'🔀 Mixte', energie_bonus:'⚡ Énergie + assist.', energie:'⚡ Énergie', autre:'📋 Assistance ou mixte' };
+function statutEstEnergie(c){ return c === 'energie' || c === 'energie_bonus'; }
+function statutCompacter(l){
+  const out = [];
+  l.slice().sort((a, b)=> a.du < b.du ? -1 : (a.du > b.du ? 1 : 0)).forEach(e=>{
+    if(out.length && out[out.length - 1].du === e.du) out.pop();
+    if(!out.length || out[out.length - 1].c !== e.c) out.push({ du: e.du, c: e.c });
+  });
+  return out;
+}
+// Agent sans historique enregistré : on le reconstitue avec ce que la paie utilise déjà (énergie ou non),
+// et le journal d'activité pour distinguer « Mixte » de « Assistance ».
+function statutDeduire(agent, journal){
+  const h = Array.isArray(config.histoPaie) ? config.histoPaie : [], auj = todayStr();
+  const j = (journal || []).filter(x=> x.agent === agent).sort((a, b)=> a.ts - b.ts);
+  const reglAu = d => { if(d >= auj || !h.length) return config; let e = h[0]; h.forEach(x=>{ if(String(x.depuis) <= d) e = x; }); return e.v; };
+  const jours = [STATUT_DEBUT].concat(h.map(x=> String(x.depuis)), j.map(x=> x.du)).filter(d=> d >= STATUT_DEBUT && (d <= auj || d === STATUT_DEBUT));
+  const l = Array.from(new Set(jours)).sort().map(d=>{
+    const v = reglAu(d);
+    if((v.agentsEnergieSeule || {})[agent] === true) return { du: d, c: 'energie' };
+    if((v.agentsEnergieBonus || {})[agent] === true) return { du: d, c: 'energie_bonus' };
+    let c = 'autre';
+    j.forEach(x=>{ if(x.du <= d) c = statutEstEnergie(x.c) ? 'autre' : x.c; });
+    return { du: d, c: c };
+  });
+  const der = l[l.length - 1];
+  if(der && der.c === 'autre' && !reglProfil(config, agent)) der.c = produitAgentChoix(agent);
+  return statutCompacter(l);
+}
+function statutEnregistreValide(agent){
+  const l = (config.histoStatuts || {})[agent];
+  // Si le réglage a été changé par un autre chemin, l'historique n'est plus fiable : on ne s'en sert pas.
+  return (Array.isArray(l) && l.length && statutEstEnergie(l[l.length - 1].c) === reglProfil(config, agent)) ? l : null;
+}
+function statutHisto(agent, journal){
+  const l = statutEnregistreValide(agent);
+  return l ? l.map(e=> ({ du: e.du, c: e.c })) : statutDeduire(agent, journal);
+}
+// Les périodes d'un mois d'après l'historique (pour la paie). null = pas de partage à faire.
+function statutSegments(agent, year, month, l){
+  const mv = year + '-' + String(month).padStart(2, '0');
+  if(mv < '2026-12' || mv > todayStr().slice(0, 7)) return null;
+  const premier = mv + '-01', dernier = mv + '-' + String(new Date(year, month, 0).getDate()).padStart(2, '0');
+  let depart = l[0]; l.forEach(e=>{ if(e.du <= premier) depart = e; });
+  const morceaux = [{ du: premier, c: depart.c }];
+  l.forEach(e=>{
+    if(e.du <= premier || e.du > dernier) return;
+    if(statutEstEnergie(e.c) !== statutEstEnergie(morceaux[morceaux.length - 1].c)) morceaux.push({ du: e.du, c: e.c });
+  });
+  const fin = reglPaie(mv);
+  if(morceaux.length === 1 && statutEstEnergie(morceaux[0].c) === reglProfil(fin, agent)) return null;
+  // Montants d'une période : les derniers enregistrés pendant que l'agent avait ce profil.
+  const h = Array.isArray(config.histoPaie) ? config.histoPaie : [];
+  const candidats = h.filter(x=> String(x.depuis).slice(0, 7) <= mv).map(x=> x.v).concat([fin]);
+  return morceaux.map(m=>{
+    const energie = statutEstEnergie(m.c);
+    let v = fin;
+    for(let i = candidats.length - 1; i >= 0; i--){ if(reglProfil(candidats[i], agent) === energie){ v = candidats[i]; break; } }
+    const w = Object.assign({}, v, { defaults: v.defaults || {}, agentPay: v.agentPay || {},
+      agentsEnergieSeule: { [agent]: m.c === 'energie' }, agentsEnergieBonus: { [agent]: m.c === 'energie_bonus' } });
+    if(energie && !(w.ilekSalaire || {})[agent] && (config.ilekSalaire || {})[agent]) w.ilekSalaire = Object.assign({}, w.ilekSalaire, { [agent]: config.ilekSalaire[agent] });
+    return { du: m.du, v: w };
+  });
+}
+// ── Journal d'activité : les changements de statut déjà faits (lu une seule fois) ──
+let _statutJournal = null, _statutJournalLecture = null;
+function statutLireJournal(){
+  if(_statutJournal) return Promise.resolve(_statutJournal);
+  if(_statutJournalLecture) return _statutJournalLecture;
+  if(!firebaseReady || !db) return Promise.resolve([]);
+  const parNom = {}; Object.keys(PRODUIT_CHOIX_LABEL).forEach(k=>{ parNom['Produit vendu : ' + PRODUIT_CHOIX_LABEL[k]] = k; });
+  _statutJournalLecture = db.collection('vortexnova_audit').where('action', '>=', 'Produit vendu : ').where('action', '<', 'Produit vendu :').get()
+    .then(snap=>{
+      const l = [];
+      snap.forEach(doc=>{ const d = doc.data(); if(parNom[d.action] && d.details) l.push({ agent: d.details, du: d.dateStr, ts: d.ts, c: parNom[d.action] }); });
+      _statutJournal = l; _statutJournalLecture = null; return l;
+    })
+    .catch(e=>{ console.warn('journal des statuts', e); _statutJournalLecture = null; return []; });
+  return _statutJournalLecture;
+}
+// Bornes autorisées pour une date : le mois en cours seulement (les mois terminés restent figés).
+function statutBornes(){
+  const auj = todayStr(), y = Number(auj.slice(0, 4)), m = Number(auj.slice(5, 7));
+  const debut = auj.slice(0, 7) + '-01';
+  return { auj: auj, min: debut > STATUT_DEBUT ? debut : STATUT_DEBUT, max: auj.slice(0, 7) + '-' + String(new Date(y, m, 0).getDate()).padStart(2, '0') };
+}
+function statutDateFr(d){ return String(d).split('-').reverse().join('/'); }
+function statutHistoHtml(agent, journal){
+  const l = statutHisto(agent, journal), b = statutBornes();
+  const veille = d => { const x = new Date(d + 'T00:00:00'); x.setDate(x.getDate() - 1); return todayStr(x); };
+  const arrivee = (config.agentsStartDate || {})[agent] || '';
+  const nq = agent.replace(/'/g, "\\'");
+  return l.map((e, i)=>{
+    const du = (i === 0 && arrivee > e.du) ? arrivee : e.du, suivant = l[i + 1];
+    const quand = suivant ? 'du ' + statutDateFr(du) + ' au ' + statutDateFr(veille(suivant.du))
+      : (du > b.auj ? 'à partir du ' : 'depuis le ') + statutDateFr(du);
+    const bouton = (i > 0 && e.du >= b.min) ? `<button type="button" class="st-val" onclick="corrigerDateStatut('${nq}','${e.du}')">Corriger la date</button>` : '';
+    return `<div class="st-row"><div class="st-lb"><b>${STATUT_NOMS[e.c] || STATUT_NOMS.autre}</b><span>${quand}</span></div>${bouton}</div>`;
+  }).join('');
+}
+async function statutRemplirCartes(){
+  const zones = document.querySelectorAll('[data-statut-histo]');
+  if(!zones.length) return;
+  const journal = await statutLireJournal();
+  zones.forEach(z=>{ try{ z.innerHTML = statutHistoHtml(z.getAttribute('data-statut-histo'), journal); }catch(e){ console.warn('historique statut', e); z.textContent = 'Historique indisponible'; } });
+}
+async function statutDemanderDate(o){
+  const b = statutBornes();
+  const d = await window.uiConfirm(Object.assign({ icone: '📅', ton: 'info', oui: 'Valider', non: 'Annuler' }, o, { champ: { type: 'date', valeur: o.valeur || b.auj, min: o.min || b.min, max: o.max || b.max } }));
+  if(d === null || d === false) return null;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d) || d < (o.min || b.min) || d > (o.max || b.max)){
+    showToast('⚠️ Rien n\'a été changé : choisis une date entre le ' + statutDateFr(o.min || b.min) + ' et le ' + statutDateFr(o.max || b.max), 'warn', 6000);
+    return null;
+  }
+  return d;
+}
+async function corrigerDateStatut(agent, ancienne){
+  if(!configPriveeChargee){ showToast('Enregistrement impossible sur cette session : connecte-toi en administrateur.', 'warn', 5000); return; }
+  const l = statutHisto(agent, await statutLireJournal()), i = l.findIndex(e=> e.du === ancienne), b = statutBornes();
+  if(i < 1 || ancienne < b.min) return;
+  const min = l[i - 1].du > b.min ? l[i - 1].du : b.min;
+  let max = b.max;
+  if(l[i + 1]){ const x = new Date(l[i + 1].du + 'T00:00:00'); x.setDate(x.getDate() - 1); if(todayStr(x) < max) max = todayStr(x); }
+  const d = await statutDemanderDate({ titre: 'Corriger la date : ' + agent, blocs: [(STATUT_NOMS[l[i].c] || '') + ' à partir du :'], valeur: ancienne, min: min, max: max });
+  if(!d || d === ancienne) return;
+  l[i].du = d;
+  config.histoStatuts = Object.assign({}, config.histoStatuts, { [agent]: statutCompacter(l) });
+  await saveConfigSilent();
+  try{ logAudit('Admin', 'Statut : date corrigée du ' + statutDateFr(ancienne) + ' au ' + statutDateFr(d), agent); }catch(e){}
+  showToast('✅ Date corrigée', 'ok', 3000);
+  renderAgentChips();
+  try{ renderAgentPayTable(); }catch(e){}
+  try{ renderProdAdmin(); renderPayrollSummary(true); renderNetBalance(true); }catch(e){}
+}
 function reglSegments(agent, year, month){
+  const st = statutEnregistreValide(agent);
+  if(st) return statutSegments(agent, year, month, st);
   const mv = year + '-' + String(month).padStart(2, '0'), h = config.histoPaie;
   if(mv < '2026-12' || mv > todayStr().slice(0, 7) || !Array.isArray(h) || !h.length) return null;
   const premier = mv + '-01';
@@ -6520,16 +6679,13 @@ async function setProduitAgentChoix(name, choix){
   if(['assistance', 'mixte', 'energie_bonus', 'energie'].indexOf(choix) < 0) return;
   if(produitAgentChoix(name) === choix) return;                      // déjà sur ce choix : on ne réécrit rien
   const veutEnergie = (choix === 'mixte' || choix === 'energie' || choix === 'energie_bonus');
-  if(choix === 'assistance'){
-    const ok = await window.uiConfirm({
-      titre: name + ' ne vendra plus que de l\'assistance ?', icone: '\u{1F4CB}', ton: 'warn',
-      details: [['Agent', name], ['Nouveau choix', 'Assistance uniquement']],
-      liste: ['Il est retir\u00e9 de la liste Ilek et ne verra plus le formulaire \u00e9nergie.',
-              'Ses contrats d\'\u00e9nergie d\u00e9j\u00e0 faits restent compt\u00e9s et pay\u00e9s \u2014 rien n\'est effac\u00e9.',
-              'Ce choix ne d\u00e9cide que de ce qu\'il peut vendre \u00e0 partir de maintenant.'],
-      oui: 'Oui, assistance uniquement', non: 'Annuler' });
-    if(!ok) return;
-  }
+  if(!configPriveeChargee){ showToast('Enregistrement impossible sur cette session : connecte-toi en administrateur.', 'warn', 5000); return; }
+  // r433 — l'historique d'AVANT le changement est relevé avant de toucher au réglage.
+  const avantHisto = statutHisto(name, await statutLireJournal());
+  const depuis = await statutDemanderDate({ titre: name + ' → ' + STATUT_NOMS[choix],
+    blocs: ['À partir de quelle date ?', 'Les changements déjà notés à partir de cette date seront remplacés.'],
+    liste: choix === 'assistance' ? ['Il est retiré de la liste Ilek et ne verra plus le formulaire énergie, dès maintenant.', 'Ses contrats d\'énergie déjà faits restent comptés et payés.'] : null });
+  if(!depuis) return;
   // r373 — un agent qui DEVIENT « énergie principal » garde son salaire : on copie son salaire Prime actuel vers Énergie
   // (sinon il passerait à 0 DH, puisqu'une case vide vaut 0 côté Énergie).
   if((choix === 'energie' || choix === 'energie_bonus') && !isEnergiePrincipal(name)){
@@ -6549,6 +6705,7 @@ async function setProduitAgentChoix(name, choix){
   else delete config.agentsEnergieSeule[name];
   if(choix === 'energie_bonus') config.agentsEnergieBonus[name] = true;
   else delete config.agentsEnergieBonus[name];
+  config.histoStatuts = Object.assign({}, config.histoStatuts, { [name]: statutCompacter(avantHisto.filter(e=> e.du < depuis).concat([{ du: depuis, c: choix }])) });
   await saveConfigSilent();
   // 2) l'autorisation Ilek (réglage partagé, dans contratReglages) — même fonction que l'écran Produits
   try{
@@ -6558,6 +6715,7 @@ async function setProduitAgentChoix(name, choix){
     }
   }catch(e){ console.warn('autorisation Ilek', e); }
   try{ logAudit('Admin', 'Produit vendu : ' + PRODUIT_CHOIX_LABEL[choix], name); }catch(e){}
+  try{ logAudit('Admin', 'Statut à partir du ' + statutDateFr(depuis) + ' : ' + PRODUIT_CHOIX_LABEL[choix], name); }catch(e){}
   showToast('✅ ' + name + ' — ' + PRODUIT_CHOIX_LABEL[choix], 'ok', 3500);
   try{ if(typeof window.ilekInvalider === 'function') window.ilekInvalider(); }catch(e){}
   renderAgentChips();
@@ -7871,6 +8029,7 @@ async function removeAgent(name){
   if(config.agentsEnergieSeule) delete config.agentsEnergieSeule[name];
   if(config.agentsEnergieAfficheAssist) delete config.agentsEnergieAfficheAssist[name];
   if(config.agentsEnergieBonus) delete config.agentsEnergieBonus[name];
+  if(config.histoStatuts) delete config.histoStatuts[name];
   if(config.agentsADFTrainer) delete config.agentsADFTrainer[name];
   if(config.agentsEcoutesAutorisees) delete config.agentsEcoutesAutorisees[name];
   if(config.prodConfig && config.prodConfig.agentPay) delete config.prodConfig.agentPay[name];
@@ -28008,6 +28167,7 @@ async function renderAgentPayTable(){
   const elapsedWorkingDays = workingDaysElapsedInMonth();
   const esc2 = (t)=> String(t).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
   const cartes = {sal:[], bo:[], ind:[], old:[]};
+  const lignes = [];
   // Les agents archivés restent en fin de liste, grisés : leurs conditions de l'époque servent aux mois passés.
   const payRowAgents = agentsReels().concat(archivedAgents());
   const faitMois = {};
@@ -28092,19 +28252,199 @@ async function renderAgentPayTable(){
     const dirtyP = princ ? CH_PRIME_ENER.concat(seule ? ['perContract'] : []).filter(f=> !(f === 'primeObjectifJour' && ptsAujourdhui()) && c[f] !== undefined && c[f] !== '') : [];
     const sEn = ilekSalaireDe(agent);
     const dirtyI = !princ ? Object.keys(sEn).filter(f=> Number(sEn[f]) > 0) : [];
-    const warnP = (dirtyP.length || dirtyI.length) ? `<div style="margin-top:8px;font-size:12.5px;background:rgba(229,168,61,.12);border:1px solid rgba(229,168,61,.5);border-radius:10px;padding:8px 10px;">⚠️ <b>Attention :</b> il y a ${princ ? 'des montants dans PRIME' : 'un salaire dans ILEK'}, <b>non pris en compte</b> dans sa paie (son produit principal est ${princ ? "l'énergie" : "l'assistance"}). <button type="button" class="ct-btn nc" onclick="toutMettreAZero('${agentKeySafe}')">🧹 Tout mettre à zéro</button></div>` : '';
+    const warnP = false ? `<div style="margin-top:8px;font-size:12.5px;background:rgba(229,168,61,.12);border:1px solid rgba(229,168,61,.5);border-radius:10px;padding:8px 10px;">⚠️ <b>Attention :</b> il y a ${princ ? 'des montants dans PRIME' : 'un salaire dans ILEK'}, <b>non pris en compte</b> dans sa paie (son produit principal est ${princ ? "l'énergie" : "l'assistance"}). <button type="button" class="ct-btn nc" onclick="toutMettreAZero('${agentKeySafe}')">🧹 Tout mettre à zéro</button></div>` : '';
     const encadre = archived ? '' : `<div style="margin-top:10px;font-size:13px;line-height:1.55;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.35);border-radius:10px;padding:8px 10px;"><b>Actuellement</b> <span style="color:var(--muted);font-size:11.5px;">— ${enP ? (princ ? 'profil énergie, en points' : 'profil assistance, en points') : (princ ? 'énergie' : 'assistance (Prime)')}</span><br>${actuel}</div>${warnP}`;
-    const carte = `<div class="rm-card ${type==='old'?'old':''} ${type==='ind'?'ind':''} ${type==='bo'?'bo':''}">
+    let carte = `<div data-fiche="${nom}" class="rm-card rm-fiche ${type==='old'?'old':''} ${type==='ind'?'ind':''} ${type==='bo'?'bo':''}">
       <div class="rm-nom"><span>${nom}</span><span class="rm-chip">${esc2(profil)}</span></div>
       <div class="rm-amt" data-amt="${nom}" data-arch="${archived?1:0}">${archived ? '' : '<div class="rm-mut rm-wait" style="margin-top:8px;">⏳ calcul du mois…</div>'}</div>${encadre}
       <details><summary>⚙️ Montants de ${nom}</summary>${reglages}</details></div>`;
+    if(enP && !archived){
+      // r434 — même informations et mêmes réglages qu'avant, rangés dans l'ordre où on les lit.
+      const defs = getProdConfig().defaults || {};
+      const brut = (f)=> isIndep && f !== 'returnCost' ? 0 : (Number(defs[f]) || 0);
+      const champL = (f, titre)=> `<div class="rm-lig"><span class="t">${titre}</span><span class="rm-num"><input data-agent="${nom}" data-field="${f}" type="number" value="${c[f] !== undefined ? c[f] : ''}" placeholder="${brut(f)}"><span>DH</span></span></div>`;
+      const defExtra = Math.round((config.ilekSalaireDefaut && config.ilekSalaireDefaut.primeFixeMensuelle) || 0);
+      const champE = (f, titre, ph)=> `<div class="rm-lig"><span class="t">${titre}</span><span class="rm-num"><input data-ilek-champ="${f}" data-nom="${nom}" type="number" min="0" step="50" value="${sEn[f] !== undefined ? sEn[f] : ''}" placeholder="${ph}"><span>DH</span></span></div>`;
+      const lignesE = champE('baseSalary', 'Fixe par mois', 0) + champE('primeAssiduite', 'Prime si aucun retard ni absence', 0) + champE('primeFixeMensuelle', 'Prime fixe par mois', defExtra);
+      const lignesA = champL('baseSalary', 'Fixe par mois') + champL('primeAssiduite', 'Prime si aucun retard ni absence') + champL('primeFixeMensuelle', 'Prime fixe par mois');
+      const choix = produitAgentChoix(agent);
+      const boutons = [['assistance','📋 Assistance'],['mixte','🔀 Assistance + énergie'],['energie_bonus','⚡ Énergie + assistance'],['energie','⚡ Énergie seule']]
+        .map(x=> `<button type="button" class="st-ch${choix === x[0] ? ' on' : ''}" onclick="setProduitAgentChoix('${agentKeySafe}','${x[0]}')">${x[1]}</button>`).join('');
+      const secVend = `<div class="rm-bloc rm-sec"><h4>① Ce qu'il vend</h4><div class="st-ch-grp">${boutons}</div><div class="rm-hint">Changer : la date vous est demandée.</div><div data-statut-histo="${nom}"></div></div>`;
+      const secPaye = isIndep
+        ? `<div class="rm-bloc rm-sec rm-paye"><h4>② ✅ Ce qui est payé</h4>${blocMontantsIndep}</div>`
+        : `<div class="rm-bloc rm-sec rm-paye"><h4>② ✅ Le salaire payé ${princ ? '(salaire énergie)' : '(salaire assistance)'}</h4>${princ ? lignesE : lignesA}<div class="rm-hint">Salaire fixe : <b style="color:var(--text);">${fixeEff.toLocaleString('fr-FR')} DH / mois</b>${assidEff > 0 ? ` · assiduité : <b style="color:var(--text);">${assidEff} DH</b>` : ''}</div>${brutNote}</div>`;
+      const secObj = `<div class="rm-sec"><h3>③ 🎯 Objectif et primes</h3><div class="rm-hint" style="font-size:13px;line-height:1.6;">${decActive ? '🔍 <b>En découverte</b>' : ptsSituationCarte(agent, year, month, faitObj[agent] != null ? { realized: faitObj[agent] } : null)}</div>${blocObj.replace(/<h4>.*?<\/h4>/, '')}${isIndep ? '' : blocComm}</div>`;
+      const secRet = `<div class="rm-sec"><h3>④ ↩️ Retours</h3>${blocRet.replace(/<h4>.*?<\/h4>/, '')}<div class="rm-hint" data-energie-agent="${nom}"></div></div>`;
+      const secSup = blocSup ? `<div class="rm-sec"><h3>⑤ 📊 Superviseur</h3>${blocSup}</div>` : '';
+      const secRes = isIndep
+        ? `<details class="rm-more rm-sec"><summary>Autres montants (rarement utilisés)</summary><div class="rm-bloc">${lignesA}</div></details>`
+        : `<details class="rm-sec"><summary>💤 Salaire mis de côté (${princ ? 'assistance' : 'énergie'})</summary><div class="rm-bloc"><div class="rm-hint" style="margin-bottom:6px;">Il ne compte que les jours où l'agent est payé ${princ ? 'en assistance' : 'en énergie'}.</div>${princ ? lignesA : lignesE}</div></details>`;
+      carte = `<div data-fiche="${nom}" class="rm-card rm-fiche ${type==='ind'?'ind':''} ${type==='bo'?'bo':''}">
+        <div class="rm-nom"><span>${nom}</span><span class="rm-chip">${esc2(profil)}</span></div>
+        <div class="rm-amt" data-amt="${nom}" data-arch="0"><div class="rm-mut rm-wait" style="margin-top:8px;">⏳ calcul du mois…</div></div>
+        ${secVend}${secPaye}${secObj}${secRet}${secSup}${secRes}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px;">
+          <button type="button" class="ct-btn ok" onclick="rmFicheEnregistrer()">💾 Enregistrer</button>
+          <button type="button" class="ct-btn" onclick="rmPrimeAgent('${agentKeySafe}')">🎁 Ajouter une prime ou une retenue</button></div></div>`;
+    }
+    lignes.push({ agent: agent, type: type, carte: carte, profil: profil, vend: (isIndep || noObj) ? '' : (PRODUIT_CHOIX_LABEL[produitAgentChoix(agent)] || '') });
     cartes[type].push(carte);
   });
-  const groupe = (titre, liste)=> liste.length ? `<h3 style="margin:18px 0 0;font-size:14px;color:var(--muted);">${titre} (${liste.length})</h3><div class="rm-grid">${liste.join('')}</div>` : '';
+  RM_LIGNES = lignes;
+  const groupe = (titre, type)=>{ const l = lignes.filter(x=>x.type === type); return l.length ? `<h3 style="margin:18px 0 0;font-size:14px;color:var(--muted);">${titre} (${l.length})</h3>` + l.map(x=>
+    `<button type="button" class="rm-ligne" data-ligne="${esc2(x.agent)}"><span><b>${esc2(x.agent)}</b><br><span class="rm-mut">${esc2(x.vend || x.profil)}</span></span><span class="m" data-ligne-montant="${esc2(x.agent)}">${type==='old' ? '›' : '⏳'}</span></button>`).join('') : ''; };
   const _ouv = rmOuvertsSauver(container);
-  container.innerHTML = groupe('Salariés', cartes.sal) + groupe('Back office / sans objectif', cartes.bo) + groupe('Indépendants', cartes.ind) + groupe('📦 Anciens agents', cartes.old);
+  container.innerHTML = `<div id="rmListe"><div class="rm-hint" style="font-size:13px;">Touchez un nom pour voir et régler son salaire.</div>`
+    + groupe('Salariés', 'sal') + groupe('Back office / sans objectif', 'bo') + groupe('Indépendants', 'ind') + groupe('📦 Anciens agents', 'old')
+    + `</div><div id="rmFiches" style="display:none;"><button type="button" class="ct-btn" onclick="rmFicheOuvrir('')" style="margin-bottom:10px;">← Tous les agents</button>`
+    + lignes.map(x=>x.carte).join('') + '</div>';
+  container.querySelectorAll('[data-ligne]').forEach(b=> b.onclick = ()=> rmFicheOuvrir(b.dataset.ligne));
   rmOuvertsRestaurer(container, _ouv);
+  rmFicheOuvrir(RM_FICHE, true);
   rmRemplirMontants(year, month);
+  try{ statutRemplirCartes(); }catch(e){ console.warn('historique des statuts', e); }
+}
+var RM_FICHE = '';
+var RM_LIGNES = [];
+// r434 — affiche une seule fiche ; les autres restent dans la page (leurs cases sont enregistrées comme avant).
+function rmFicheOuvrir(agent, sansDefiler){
+  const liste = document.getElementById('rmListe'), fiches = document.getElementById('rmFiches');
+  if(!liste || !fiches) return;
+  const toutes = Array.from(fiches.querySelectorAll('[data-fiche]'));
+  const la = toutes.find(f=> f.dataset.fiche === agent);
+  RM_FICHE = la ? agent : '';
+  liste.style.display = la ? 'none' : ''; fiches.style.display = la ? '' : 'none';
+  toutes.forEach(f=>{ f.style.display = f === la ? '' : 'none'; });
+  if(la){ rmRemplirEnergie(agent); if(!sansDefiler) try{ document.getElementById('admin-remu').scrollIntoView({ block: 'start' }); }catch(e){} }
+}
+async function rmRemplirEnergie(agent){
+  const zone = Array.from(document.querySelectorAll('#agentPayTable [data-energie-agent]')).find(z=> z.dataset.energieAgent === agent);
+  if(!zone || zone.dataset.fait || !window.ilekDuMois || !window.ilekStatsMois) return;
+  zone.dataset.fait = '1';
+  try{
+    const n = nowMA(), y = n.getFullYear(), m = n.getMonth() + 1, mv = (a, b)=> a + '-' + String(b).padStart(2, '0');
+    const l3 = []; for(let k = 1; k <= 3; k++){ let mm = m - k, yy = y; if(mm <= 0){ mm += 12; yy -= 1; } l3.push(mv(yy, mm)); }
+    const d = await window.ilekDuMois(agent, mv(y, m)), st = await window.ilekStatsMois(l3);
+    const noms = ['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
+    const taux = l3.map(x=>{ const c = ((st || {})[x] || {})[agent] || {}; return noms[Number(x.slice(5, 7)) - 1] + ' <b>' + ((c.en || 0) > 0 ? Math.round(100 * (c.ret || 0) / c.en) + ' %' : '—') + '</b>'; }).join(' · ');
+    zone.innerHTML = (d ? '⚡ Ilek + Ohm ce mois : ' + d.contrats + ' contrat(s) · ' + d.energies + ' énergie(s) · ' + d.retoursEnergies + ' retour(s)<br>' : '') + '📉 Retours énergie, mois par mois : ' + taux;
+  }catch(e){ delete zone.dataset.fait; console.warn('rm énergie', e); zone.textContent = 'Ventes énergie indisponibles pour le moment.'; }
+}
+// Les cases « salaire énergie » de la fiche : seules celles réellement modifiées sont écrites.
+function rmCollecterIlek(){
+  const modifiees = Array.from(document.querySelectorAll('#agentPayTable input[data-ilek-champ]')).filter(i=> i.value !== i.defaultValue);
+  if(!modifiees.length) return;
+  migrerSalairesEnergie();
+  const tout = Object.assign({}, config.ilekSalaire);
+  modifiees.forEach(i=>{
+    const a = i.dataset.nom, f = i.dataset.ilekChamp, cur = Object.assign({}, tout[a]), t = String(i.value).replace(',', '.').trim();
+    if(t === '' || !(Number(t) >= 0)) delete cur[f]; else cur[f] = Number(t);
+    if(Object.keys(cur).length) tout[a] = cur; else delete tout[a];
+  });
+  config.ilekSalaire = tout;
+}
+async function rmFicheEnregistrer(){
+  if(!configPriveeChargee){ showToast('Enregistrement impossible sur cette session : connecte-toi en administrateur.', 'warn', 5000); return; }
+  // Seulement les cases des agents : les valeurs par défaut, les charges et ton argent ne sont pas réécrits ici.
+  collectAgentPayFromUI();
+  ptsCollecterCartes();
+  rmCollecterIlek();
+  await saveConfigSilent();
+  try{ logAudit('Admin', 'Salaire modifié : ' + RM_FICHE, ''); }catch(e){}
+  showToast('✅ Salaire enregistré', 'ok', 3000);
+  [()=>renderAgentPayTable(), ()=>ptsRendre(), ()=>window.remuIlekRendre && window.remuIlekRendre(), ()=>renderProdAdmin(), ()=>renderPayrollSummary(true), ()=>renderNetBalance(true)].forEach(g=>{ try{ g(); }catch(e){} });
+}
+function rmPrimeAgent(agent){
+  rmTab('prime');
+  const det = document.querySelector('#rmPanelPrime details'); if(det) det.open = true;
+  try{ rmChargerAutres(); }catch(e){}
+  setTimeout(()=>{ const sel = document.getElementById('primeAgent'); if(!sel) return; if(Array.from(sel.options).some(o=>o.value === agent)) sel.value = agent; sel.scrollIntoView({ block: 'center' }); }, 400);
+}
+
+// ═══ r434 — « Les salaires » : écrire un montant une fois et l'appliquer aux agents choisis.
+// Ne change AUCUN calcul : remplit les mêmes cases que les fiches, après confirmation.
+const RM_TYPES = [['assistance','🔵 Assistance seule'],['mixte','🟣 Assistance + énergie'],['energie_bonus','🟠 Énergie + assistance'],['energie','🟢 Énergie seule'],['bo','🗂️ Back office'],['indep','🧑‍💼 Indépendant']];
+const RM_CHAMPS_STD = [['baseSalary','Fixe par mois','DH'],['primeFixeMensuelle','Prime fixe par mois','DH'],['primeAssiduite','Prime sans retard ni absence','DH'],['obj','Objectif minimum','points'],['primeObjectifJour','Prime si objectif atteint','DH'],['prix','Prix du point','DH'],['returnCost','Coût d\'un retour','DH']];
+function rmChampsType(t){
+  if(t === 'indep') return [['assistance','Une assistance rapporte','DH'],['energie','Une énergie rapporte','DH'],['returnCost','Coût d\'un retour','DH']];
+  return t === 'bo' ? RM_CHAMPS_STD.filter(c=> c[0] !== 'obj' && c[0] !== 'primeObjectifJour') : RM_CHAMPS_STD;
+}
+function rmTypeAgent(a){
+  if(isIndependant(a)) return 'indep';
+  if((config.agentsNoObjectif || {})[a] === true) return 'bo';
+  return produitAgentChoix(a);
+}
+function rmValeurActuelle(a, f){
+  const pc = getProdConfig(), c = (pc.agentPay || {})[a] || {}, d = pc.defaults || {};
+  const n = (x, def)=> (x !== '' && x != null && !isNaN(x)) ? Number(x) : def;
+  if(f === 'obj') return n((config.pointsObjectifs || {})[a], null);
+  if(f === 'prix') return n((config.pointsPrixAgent || {})[a], ptsPrixGeneral());
+  if(f === 'assistance' || f === 'energie') return n(((config.montantsIndep || {})[a] || {})[f], null);
+  if(['baseSalary','primeFixeMensuelle','primeAssiduite'].indexOf(f) >= 0){
+    if(isIndependant(a)) return n(c[f], 0);
+    if(isEnergiePrincipal(a)){ const e = ilekSalaireDe(a), de = config.ilekSalaireDefaut || {}; return n(e[f], f === 'primeFixeMensuelle' ? n(de[f], 0) : 0); }
+  }
+  return n(c[f], n(d[f], 0));
+}
+function rmModelesRendre(){
+  const host = document.getElementById('modelesHote'); if(!host) return;
+  migrerSalairesEnergie();
+  const agents = agentsReels(), mod = config.modelesSalaire || {};
+  host.innerHTML = `<div class="rm-hint" style="font-size:13px;line-height:1.6;">1. Écrivez les montants. 2. Cochez les agents. 3. Vérifiez, puis validez. <b>Une case vide ne change rien.</b> Les mois passés ne bougent pas.</div><div class="rm-mod">` + RM_TYPES.map(([t, titre])=>{
+    const les = agents.filter(a=> rmTypeAgent(a) === t), m = mod[t] || {};
+    const champs = rmChampsType(t).map(([f, lib, u])=>{
+      const vals = les.map(a=> rmValeurActuelle(a, f)), uniques = Array.from(new Set(vals.map(v=> v == null ? '—' : String(v))));
+      const actuel = !les.length ? '' : (uniques.length === 1 ? 'aujourd\'hui : ' + uniques[0] : 'aujourd\'hui : différents selon l\'agent');
+      return `<div class="rm-lig"><span class="t">${lib}<br><span class="rm-mut">${actuel}</span></span><span class="rm-num"><input type="number" min="0" data-mod="${f}" value="${m[f] !== undefined ? m[f] : ''}" placeholder="—"><span>${u}</span></span></div>`;
+    }).join('');
+    const coches = agents.filter(a=> (t === 'indep') === isIndependant(a)).map(a=> `<label class="rm-coche"><input type="checkbox" value="${escapeHtml(a)}" ${rmTypeAgent(a) === t ? 'checked' : ''}> ${escapeHtml(a)}</label>`).join('');
+    return `<div class="rm-card" data-type="${t}"><div class="rm-nom"><span>${titre}</span><span class="rm-chip">${les.length} agent(s)</span></div><div class="rm-bloc">${champs}</div>`
+      + `<details><summary>Choisir les agents</summary>${coches || '<div class="rm-hint">Aucun agent.</div>'}</details>`
+      + `<button type="button" class="ct-btn ok" style="margin-top:10px;" onclick="rmModeleAppliquer('${t}')">Appliquer aux agents cochés</button></div>`;
+  }).join('') + '</div>';
+}
+function rmModeleLire(t){
+  const carte = document.querySelector('#modelesHote [data-type="' + t + '"]'); if(!carte) return null;
+  const valeurs = {};
+  carte.querySelectorAll('input[data-mod]').forEach(i=>{ const x = String(i.value).replace(',', '.').trim(); if(x !== '' && Number(x) >= 0) valeurs[i.dataset.mod] = Number(x); });
+  return { valeurs: valeurs, agents: Array.from(carte.querySelectorAll('input[type="checkbox"]:checked')).map(i=> i.value) };
+}
+function rmModeleEcrire(agents, valeurs){
+  migrerSalairesEnergie();
+  const pc = getProdConfig(); pc.agentPay = pc.agentPay || {};
+  const copie = k=> Object.assign({}, config[k]);
+  const ob = copie('pointsObjectifs'), px = copie('pointsPrixAgent'), mi = copie('montantsIndep'), en = copie('ilekSalaire');
+  agents.forEach(a=>{
+    Object.keys(valeurs).forEach(f=>{
+      const v = valeurs[f];
+      if(f === 'obj') ob[a] = v;
+      else if(f === 'prix') px[a] = v;
+      else if(f === 'assistance' || f === 'energie') mi[a] = Object.assign({}, mi[a], { [f]: v });
+      else if(['baseSalary','primeFixeMensuelle','primeAssiduite'].indexOf(f) >= 0 && !isIndependant(a) && isEnergiePrincipal(a)) en[a] = Object.assign({}, en[a], { [f]: v });
+      else pc.agentPay[a] = Object.assign({}, pc.agentPay[a], { [f]: v });
+    });
+  });
+  config.pointsObjectifs = ob; config.pointsPrixAgent = px; config.montantsIndep = mi; config.ilekSalaire = en;
+}
+async function rmModeleAppliquer(t){
+  if(!configPriveeChargee){ showToast('Enregistrement impossible sur cette session : connecte-toi en administrateur.', 'warn', 5000); return; }
+  const x = rmModeleLire(t); if(!x) return;
+  if(!Object.keys(x.valeurs).length){ showToast('Écrivez au moins un montant.', 'warn', 4000); return; }
+  if(!x.agents.length){ showToast('Cochez au moins un agent.', 'warn', 4000); return; }
+  const libs = {}; rmChampsType(t).forEach(c=> libs[c[0]] = c[1]);
+  const lignes = [];
+  x.agents.forEach(a=> Object.keys(x.valeurs).forEach(f=>{ const av = rmValeurActuelle(a, f); if(av !== x.valeurs[f]) lignes.push(a + ' — ' + libs[f] + ' : ' + (av == null ? '—' : av) + ' → ' + x.valeurs[f]); }));
+  if(!lignes.length){ showToast('Ces agents ont déjà ces montants.', 'ok', 4000); return; }
+  const ok = await window.uiConfirm({ titre: 'Changer le salaire de ' + x.agents.length + ' agent(s) ?', icone: '💵', ton: 'warn', liste: lignes, oui: 'Oui, appliquer', non: 'Annuler' });
+  if(!ok) return;
+  rmModeleEcrire(x.agents, x.valeurs);
+  config.modelesSalaire = Object.assign({}, config.modelesSalaire, { [t]: x.valeurs });
+  await saveConfigSilent();
+  try{ logAudit('Admin', 'Salaires appliqués à plusieurs agents : ' + x.agents.join(', ') + ' — ' + JSON.stringify(x.valeurs), ''); }catch(e){}
+  showToast('✅ Salaires enregistrés', 'ok', 4000);
+  rmModelesRendre();
+  [()=>renderAgentPayTable(), ()=>ptsRendre(), ()=>window.remuIlekRendre && window.remuIlekRendre(), ()=>renderProdAdmin(), ()=>renderPayrollSummary(true), ()=>renderNetBalance(true)].forEach(g=>{ try{ g(); }catch(e){} });
 }
 
 // Montant du mois par agent + estimation des retours d'après les 3 mois précédents. Calcul en arrière-plan :
@@ -28133,8 +28473,10 @@ async function rmRemplirMontants(year, month){
       z.innerHTML = '<div class="rm-big">'+Math.round(d.total).toLocaleString('fr-FR')+' DH <small>'+(ptsMois(year, month) ? 'net — estimation fin de mois' : 'net Prime — estimation fin de mois')+'</small></div>'+(ptsMois(year, month) ? rmBarrePoints(etats[agent]) : rmBarre(d,p))+'<div class="rm-ilek"></div><div class="rm-est"><span class="rm-mut">📉 estimation des retours…</span></div>';
       z._d = d;
     });
+    document.querySelectorAll('#agentPayTable [data-ligne-montant]').forEach(el=>{ const d = det[el.dataset.ligneMontant]; if(el.textContent === '⏳') el.textContent = d ? Math.round(d.total).toLocaleString('fr-FR') + ' DH' : '—'; });
   }catch(e){
     console.warn('rmRemplirMontants', e);
+    document.querySelectorAll('#agentPayTable [data-ligne-montant]').forEach(el=>{ if(el.textContent === '⏳') el.textContent = '›'; });
     zones.forEach(z=>{ z.innerHTML = '<div class="rm-mut" style="margin-top:8px;">⚠️ Montant du mois indisponible ('+(e && e.message ? e.message : e)+') <button type="button" class="st-val" onclick="renderAgentPayTable()">Réessayer</button></div>'; });
     return;
   }
@@ -28570,7 +28912,12 @@ window.rsChoix_mois = function(v){ RS.moisChoisi = v; rmRetoursRendre(true); };
 window.rsChoix_mode = function(v){ RS.mode = 'mensuel'; rmRetoursRendre(true); };
 
 function rmTab(p){
-  ['prime','ilek','ohm','retours','points','plus'].forEach(k=>{
+  if(p==='reste') p='prime';
+  const principal = (p==='agents'||p==='salaires');
+  const sous=document.getElementById('rmSousTabs'); if(sous) sous.style.display = principal ? 'none' : '';
+  const reste=document.getElementById('rmTabReste'); if(reste) reste.classList.toggle('on', !principal);
+  if(p==='salaires'){ try{ rmModelesRendre(); }catch(e){ console.warn('modèles de salaire', e); } }
+  ['agents','salaires','prime','ilek','ohm','retours','points','plus'].forEach(k=>{
     const t = document.getElementById('rmTab'+k.charAt(0).toUpperCase()+k.slice(1));
     const pan = document.getElementById('rmPanel'+k.charAt(0).toUpperCase()+k.slice(1));
     if(t){ t.classList.toggle('on', k===p); t.classList.toggle('prime', k==='prime' || k==='retours'); t.classList.toggle('ilek', k==='ilek'); t.classList.toggle('ohm', k==='ohm'); t.classList.toggle('plus', k==='plus'); }
@@ -28878,6 +29225,7 @@ async function saveProdConfig(){
   // pc.daysPerMonth n'est plus réglable manuellement : recalculé automatiquement à chaque appel de getProdConfig()
   collectAgentPayFromUI();
   ptsCollecterCartes();
+  rmCollecterIlek();
 
   const bossCommissionEl = document.getElementById('cfgBossCommission');
   if(bossCommissionEl){
@@ -41073,7 +41421,7 @@ async function renderAssistanceHistory(){
         '<div class="ui-ico">' + esc(o.icone || (ton === 'danger' ? '⚠️' : ton === 'warn' ? '⚠️' : ton === 'ok' ? '✅' : 'ℹ️')) + '</div>' +
         '<h3 id="uiModalTitre">' + esc(o.titre || 'Confirmer ?') + '</h3>' + (o.texte ? '<p class="ui-texte">' + esc(o.texte) + '</p>' : '') +
         (o.blocs && o.blocs.length ? o.blocs.map(function(b){ return '<p class="ui-bloc">' + esc(b) + '</p>'; }).join('') : '') +
-        (o.champ ? '<input class="ui-input" id="uiModalChamp" type="text" autocomplete="off" placeholder="' + esc(o.champ.placeholder || '') + '" value="' + esc(o.champ.valeur || '') + '">' : '');
+        (o.champ ? '<input class="ui-input" id="uiModalChamp" type="' + esc(o.champ.type || 'text') + '"' + (o.champ.min ? ' min="' + esc(o.champ.min) + '"' : '') + (o.champ.max ? ' max="' + esc(o.champ.max) + '"' : '') + ' autocomplete="off" placeholder="' + esc(o.champ.placeholder || '') + '" value="' + esc(o.champ.valeur || '') + '">' : '');
       if(o.details && o.details.length) h += '<div class="ui-detail">' + o.details.filter(function(d){ return d && d[1] != null && String(d[1]) !== ''; }).map(function(d){ return '<div><span>' + esc(d[0]) + '</span><b>' + esc(d[1]) + '</b></div>'; }).join('') + '</div>';
       if(o.liste && o.liste.length) h += '<ul class="ui-liste">' + o.liste.map(function(l){ return '<li>' + esc(l) + '</li>'; }).join('') + '</ul>';
       h += '<div class="ui-actions">' + (unBouton ? '' : '<button type="button" class="ui-non">' + esc(o.non || 'Annuler') + '</button>') +
@@ -44027,7 +44375,7 @@ async function renderAssistanceHistory(){
       var lignes = adIlek.data || [];
       var nombre = function(champ, n, val, ph, w, step, unite, extra){ return '<span class="rm-num"><input type="number" min="0" step="' + step + '" value="' + val + '" placeholder="' + ph + '" ' + (extra || '') + ' data-n="' + esc(n) + '" onchange="' + champ + '"><span>' + unite + '</span></span>'; };
       var lig = function(titre, champHtml){ return '<div class="rm-lig"><span class="t">' + titre + '</span>' + champHtml + '</div>'; };
-      h += '<div class="rm-grid">';
+      h += (enP ? '<details style="margin-top:10px;"><summary style="cursor:pointer;font-weight:700;">Voir les cartes énergie (les mêmes réglages sont dans « 👥 Les agents »)</summary>' : '') + '<div class="rm-grid">';
       autor.forEach(function(n){
         var d = lignes.filter(function(x){ return x.agent === n; })[0];
         if(enP){ h += adIlekCartePts(n, d, aN, mN, nombre, lig); return; }
@@ -44104,7 +44452,7 @@ async function renderAssistanceHistory(){
           (isSupervisor(n) ? adIlekSupervisionHtml(n) : '') +
           '</details></div>';
       });
-      h += '</div>';
+      h += '</div>' + (enP ? '</details>' : '');
     }
     (function(){
       var hors = enP ? [] : (config.agents || []).filter(function(a){ return isSupervisor(a) && autor.indexOf(a) < 0; });
