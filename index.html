@@ -3664,7 +3664,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-14-r436';
+const APP_VERSION = '2026-12-14-r438';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -13806,7 +13806,7 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
       const viseAffichable = mo.vise > 0 && mo.vise !== mo.mini;
       const monthlyBlock = (mo.mini>0 || viseAffichable || mo.ilek || commentLines.length || personalRecordByAgent[r.agent] || dayRecordByAgent[r.agent]) ? `
         <div style="margin-top:14px; padding-top:12px; border-top:1px solid rgba(255,255,255,0.07); font-size:13px;">
-          ${(mo.mini>0 && !estEnergieIci(r.agent)) ? `<div style="display:flex; justify-content:space-between; align-items:baseline; color:var(--muted); font-weight:500; margin-bottom:5px;" title="Cumul depuis le 1er du mois — à ne pas confondre avec le chiffre du jour affiché en gros au-dessus."><span>${mo.equivObj>0 ? `Objectif minimum du mois <small style="font-size:11px; opacity:.75;">(assistance + énergie)</small><br><small style="font-size:11px; color:${mo.objReal>=mo.mini?'#4f9d78':'var(--muted)'};">${isEnergieSeule(r.agent) ? '' : mo.monthlyRealized+' assistance'+(mo.monthlyRealized>1?'s':'')+' + '}${Math.round(mo.equivObj/2*10)/10} énergie${mo.equivObj/2>1?'s':''}</small><br><small style="font-size:11px; opacity:.75;">Pour l'objectif, 1 énergie = 2 assistances</small>` : `Objectif minimum du mois${(!isEnergieSeule(r.agent) && enerMois(r.agent, dateStr) > 0) ? ' <small style="font-size:11px; opacity:.75;">(assistance)</small>' : ''}`}</span><b style="color:${mo.objReal>=mo.mini?'#4f9d78':'var(--text)'}; font-size:14px; font-weight:700; white-space:nowrap; margin-left:10px;">${mo.objReal}<span style="opacity:0.55;"> / ${nbB(mo.mini)}</span></b></div>` : ''}
+          ${(mo.mini>0 && !estEnergieIci(r.agent)) ? `<div style="display:flex; justify-content:space-between; align-items:baseline; color:var(--muted); font-weight:500; margin-bottom:5px;" title="Cumul depuis le 1er du mois — à ne pas confondre avec le chiffre du jour affiché en gros au-dessus."><span>${mo.equivObj>0 ? `Objectif minimum du mois <small style="font-size:11px; opacity:.75;">(assistance + énergie)</small><br><small style="font-size:11px; color:${mo.objReal>=mo.mini?'#4f9d78':'var(--muted)'};">${isEnergieSeule(r.agent) ? '' : mo.monthlyRealized+' assistance'+(mo.monthlyRealized>1?'s':'')+' + '}${Math.round(mo.equivObj/2*10)/10} énergie${mo.equivObj/2>1?'s':''}</small><br><small style="font-size:11px; opacity:.75;">Pour l'objectif, 1 énergie = 2 assistances</small>` : `Objectif minimum du mois${(!BP && !isEnergieSeule(r.agent) && enerMois(r.agent, dateStr) > 0) ? ' <small style="font-size:11px; opacity:.75;">(assistance)</small>' : ''}`}</span><b style="color:${mo.objReal>=mo.mini?'#4f9d78':'var(--text)'}; font-size:14px; font-weight:700; white-space:nowrap; margin-left:10px;">${mo.objReal}<span style="opacity:0.55;"> / ${nbB(mo.mini)}</span></b></div>` : ''}
           ${(viseAffichable && !estEnergieIci(r.agent)) ? `<div style="display:flex; justify-content:space-between; align-items:baseline; color:var(--muted); font-weight:500;" title="Cumul depuis le 1er du mois."><span>Objectif visé du mois</span><b style="color:${(mo.objReal != null ? mo.objReal : mo.monthlyRealized)>=mo.vise?'#4f9d78':'var(--text)'}; font-size:14px; font-weight:700; white-space:nowrap; margin-left:10px;">${nbB(mo.objReal != null ? mo.objReal : mo.monthlyRealized)}<span style="opacity:0.55;"> / ${nbB(mo.vise)}</span></b></div>` : ''}
           ${mo.ilek ? `<div style="display:flex; justify-content:space-between; align-items:${(!estEnergieIci(r.agent) && ikC.brut>0) ? 'center' : 'baseline'}; color:var(--muted); font-weight:500; margin-top:5px;" title="Énergies Ilek signées depuis le 1er du mois (avant retours)"><span style="display:inline-flex; align-items:center;">${(!estEnergieIci(r.agent) && ikC.brut>0) ? '<span aria-hidden="true" style="display:inline-flex; align-items:center; justify-content:center; flex-shrink:0; width:22px; height:22px; border-radius:50%; margin-right:6px; background:linear-gradient(160deg,#1fc77a,#0e6b44); border:1px solid rgba(107,255,184,0.8); box-shadow:0 0 12px rgba(52,213,138,0.6);"><svg viewBox="0 0 24 24" width="13" height="13"><path d="M13 2 3 14h9l-1 8 10-12h-9z" fill="#eafff4"/></svg></span>' : '⚡ '}Énergie ce mois</span><b style="color:${((ikC.obj>0 && ikC.atteint) || (!estEnergieIci(r.agent) && ikC.brut>0))?((!estEnergieIci(r.agent) && ikC.brut>0) ? '#6bffb8' : '#4f9d78'):'var(--text)'}; font-size:14px; font-weight:700;${(!estEnergieIci(r.agent) && ikC.brut>0) ? ' text-shadow:0 0 6px rgba(52,213,138,0.95), 0 0 16px rgba(52,213,138,0.75), 0 0 28px rgba(52,213,138,0.45);' : ''}">${ilekNbG(ikC.brut)}${mo.ilek.objectif>0?`<span style="opacity:0.55;"> / ${mo.ilek.objectif}</span>`:''}</b></div>${(estEnergieIci(r.agent) && mo.ilek.objectif>0) ? (ikC.atteint ? `<div class="arena-prog-bar" style="height:8px; border-radius:5px; margin-top:6px;"><div class="arena-prog-fill" style="width:100%; background:#d8b26e; border-radius:5px;"></div></div>${ikC.brut>ikC.obj ? `<div style="margin-top:4px; font-size:12px; font-weight:700; color:#d8b26e;">+${ilekNbG(ikC.brut-ikC.obj)} au-dessus de l'objectif</div>` : ''}` : `<div style="margin-top:4px; font-size:12px; color:var(--muted);">encore ${ilekNbG(Math.max(0, ikC.obj-ikC.brut))} pour l'objectif du mois</div>`) : ''}${ikC.retires>0 ? `<div style="margin-top:3px; font-size:11px; color:var(--muted);">dont ${ilekNbG(ikC.retires)} annulé${ikC.retires>1?'s':''} (${ilekNbG(ikC.nets)} encore actif${ikC.nets>1?'s':''})</div>` : ''}` : ''}
           ${commentLinesToHtml(commentLines)}
@@ -17578,6 +17578,21 @@ function phrEq(points){ return Math.round((Number(points) || 0) / ptsValeurAssis
 function phrRang(r){ return (r && r.eq) ? { ...r, ...r.eq, enPoints: true } : r; }
 function phrLignes(on, l){ return !on || !l ? l : (Array.isArray(l) ? l.map(x=> x && ({ ...x, text: phrTexte(on, x.text) })) : { ...l, text: phrTexte(on, l.text) }); }
 
+// r438 — « 7 points sur 22 : 10 assistances et 2 énergies. Encore 15 points. » (tout est en points)
+function phrObjectifPoints(agent, mois, fait, mini){
+  const pl = (n, mot)=> `${ptsAff(n)} ${mot}${n > 1 ? 's' : ''}`;
+  const d = (window.__ptsMoisDetail || {})[agent + '|' + mois];
+  let detail = '';
+  // Le détail n'est donné que s'il correspond bien au total affiché : sinon on se tait plutôt que de se tromper.
+  if(d && Math.abs(d.total - fait) < 0.02){
+    const l = [];
+    if(d.assist > 0) l.push(pl(d.assist, 'assistance'));
+    if(d.energies > 0) l.push(pl(d.energies, 'énergie'));
+    if(l.length) detail = ' : ' + l.join(' et ') + (d.retires > 0 ? `, retours déduits (${pl(d.retires, 'point')})` : '');
+  }
+  return `${pl(fait, 'point')} sur ${ptsAff(mini)}${detail}. Encore ${pl(Math.round((mini - fait) * 100) / 100, 'point')}.`;
+}
+
 function personalDailyComment(agentName, monthlyRealized, mini, vise, daysElapsed, remainingDays, rankInfo, rankOverride, refDayForSeed, ctx){
   const lines = personalDailyCommentRaw(agentName, monthlyRealized, mini, vise, daysElapsed, remainingDays, rankInfo, rankOverride, refDayForSeed, ctx);
   if(!lines) return lines;
@@ -18122,7 +18137,9 @@ function personalDailyCommentRaw(agentName, monthlyRealized, mini, vise, daysEla
   }
   else if(mini > 0 && enMoisN > 0 && monthlyRealized < mini){
     // ⚡ Agent qui fait aussi de l'énergie : ligne neutre, sans alerte rouge (affichage seulement).
-    lines.push(eqObj > 0
+    lines.push(PH
+      ? mk('ℹ️', phrObjectifPoints(agentName, String(refDayForSeed || todayStr()).slice(0, 7), phrVal(monthlyRealized), phrVal(mini)), SLATE, SLATE_BG)
+      : eqObj > 0
       ? mk('ℹ️', `Objectif minimum : ${phrQ(PH, monthlyRealized)} sur ${phrQ(PH, mini)} (${assistReal} assistance${assistReal>1?'s':''} + ${Math.round(eqObj/2*10)/10} énergie${eqObj/2>1?'s':''}). Pour l'objectif, 1 énergie = 2 assistances. Les deux comptent, rien n'est perdu.`, SLATE, SLATE_BG)
       : mk('ℹ️', `Assistance : ${phrQ(PH, monthlyRealized)} sur le minimum de ${phrQ(PH, mini)}. Énergie : ${enMoisN} ce mois. Les deux comptent, rien n'est perdu.`, SLATE, SLATE_BG));
   } else if(mini > 0){
@@ -43768,7 +43785,12 @@ async function renderAssistanceHistory(){
     var R = ilekReglagesDu(await ilekReglages(), mois), T = await ilekRetoursLire(), cs = await ilekContratsAgent(agent);
     var duMois = cs.filter(function(v){ return String((v.champs || {}).date || '').slice(0, 7) === mois; });
     var br = await payableContractsBreakdown(agent, y, m);
-    return ptsMoinsExcedent(ptsTotal(duMois, T.rows.filter(function(r){ return r.agent === agent && r.mois === mois; }), R.diviseur, br.payable, cs, mois), br);
+    var res = ptsMoinsExcedent(ptsTotal(duMois, T.rows.filter(function(r){ return r.agent === agent && r.mois === mois; }), R.diviseur, br.payable, cs, mois), br);
+    // r438 — ce qui a été vendu, gardé pour la phrase « X points sur Y : … » affichée à l'agent
+    (window.__ptsMoisDetail = window.__ptsMoisDetail || {})[agent + '|' + mois] = { total: res.total, assist: res.assistances,
+      energies: duMois.reduce(function(n, v){ return v.statut !== 'conforme' ? n : n + ((v.champs || {}).offre === 'weekend' && (v.champs || {}).fournisseur === 'Ohm' ? 1 : ilekEnergies(v)); }, 0),
+      retires: ptsArrondi((res.energieRetires || 0) + (br.excedentPoints || 0)) };
+    return res;
   };
   // Points du mois arrêtés au soir d'un jour donné (découverte, fenêtres plus courtes que le mois).
   window.pointsJusquau = async function(agent, mois, dernierJour){
