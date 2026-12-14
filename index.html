@@ -3664,7 +3664,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-13-r434';
+const APP_VERSION = '2026-12-14-r435';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -5080,8 +5080,8 @@ window.renderSheetModifs = async function(){
   var vu = smVu(), l = smEtat.items || [];
   var neufs = l.filter(function(x){ return Date.parse(x.ts) > vu; });
   var graves = neufs.filter(function(x){ return x.action === 'doublon_present' || x.action === 'a_la_main'; }).length;
-  var ICONE = { supprimee:'🗑️', corrigee:'✏️', doublon_evite:'🛑', doublon_present:'⚠️', a_la_main:'⚠️' };
-  var TITRE = { supprimee:'Ligne supprimée du Sheet', corrigee:'Ligne corrigée dans le Sheet', doublon_evite:'Doublon évité (rien écrit)', doublon_present:'DOUBLON dans le Sheet', a_la_main:'À vérifier à la main dans le Sheet' };
+  var ICONE = { supprimee:'🗑️', corrigee:'✏️', deplacee:'🔀', doublon_evite:'🛑', doublon_present:'⚠️', a_la_main:'⚠️' };
+  var TITRE = { supprimee:'Ligne supprimée du Sheet', corrigee:'Ligne corrigée dans le Sheet', deplacee:'Ligne déplacée dans le Sheet', doublon_evite:'Doublon évité (rien écrit)', doublon_present:'DOUBLON dans le Sheet', a_la_main:'À vérifier à la main dans le Sheet' };
   var h = '<div class="section-title" style="margin-top:0;">📋 Modifications du Google Sheet ' + (neufs.length ? '<span style="background:' + (graves ? '#e5484d' : '#d97706') + ';color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;">' + neufs.length + ' nouvelle' + (neufs.length > 1 ? 's' : '') + '</span>' : '') + '</div>' +
     '<div class="section-sub">Chaque fois que le serveur touche à ton Sheet (ligne supprimée, corrigée, doublon repéré), c\'est noté ici ET sur Telegram. La ligne d\'avant est gardée : le bouton « Remettre » la remet comme avant.</div>';
   if(neufs.length) h += '<div style="margin-bottom:8px;"><button type="button" class="ct-btn" onclick="smTousVus()">✔ Tout marquer comme vu</button></div>';
@@ -30601,8 +30601,10 @@ async function fixContractAgent(mv, key, agent){
   const store = await getBillingProd(mv);
   const row = (store.rows || []).find(r => billingRowKeys(r).includes(String(key).toLowerCase()));
   if(!row) return;
+  const avantTableau = { ...row };
   row.agent = agent;
   await billingSave(billingProdKey(mv), store);
+  tableauSignaler('corriger', avantTableau, row, { mois: [mv] });
   logAudit('Admin', 'Agent d\'un contrat corrigé', `${row.numContrat || key} — ${mv} → ${agent}`);
   billingContractIndexCache = null;
   billingInvalidate();
@@ -30719,6 +30721,7 @@ async function applyAllAnomalyFixes(){
   ops.forEach(o => (parMois[o.a.month] = parMois[o.a.month] || []).push(o));
   let appliquees = 0, introuvables = 0;
 
+  const aSignaler = [];
   for(const srcMv of Object.keys(parMois)){
     const src = await getStore(srcMv);
     const trouves = parMois[srcMv].map(o=>{
@@ -30731,7 +30734,7 @@ async function applyAllAnomalyFixes(){
     for(const { a, mv, ag, idx } of trouves){
       if(idx < 0){ introuvables++; continue; }
       const row = src.rows[idx];
-      if(ag && ag !== row.agent) row.agent = ag;
+      if(ag && ag !== row.agent){ const avantT = { ...row }; row.agent = ag; aSignaler.push([avantT, row, srcMv]); }
       // L'alerte est effacée dès que tu as tranché : sans ça, la ligne corrigée revenait telle quelle
       // au contrôle suivant, et rien ne semblait avoir été appliqué.
       delete row._warnings;
@@ -30750,6 +30753,7 @@ async function applyAllAnomalyFixes(){
   }
 
   for(const mv of Object.keys(stores)) await billingSave(billingProdKey(mv), stores[mv]);
+  aSignaler.forEach(([av, ap, m]) => tableauSignaler('corriger', av, ap, { mois: [m] }));
   for(const ck of Object.keys(retractToFix)){
     const [mv, agent] = ck.split('|');
     if(!agent) continue;
@@ -35387,6 +35391,7 @@ async function corrigerContratEgare(index, btn){
       return;
     }
     const row = src.rows[idx];
+    const avantTableau = { ...row };
     src.rows.splice(idx, 1);
     row.date = nouvelle;
     row.datePropre = nouvelle.split('-').reverse().join('/');
@@ -35418,6 +35423,7 @@ async function corrigerContratEgare(index, btn){
     }
     clearRenderCaches();
     logAudit('Admin', 'Contrat égaré corrigé', `n° ${s.num} (${s.agent}) : ${s.date} → ${nouvelle}`);
+    tableauSignaler('corriger', avantTableau, row, { mois: [moisSrc, moisDst] });
     showToast(`✅ Contrat n° ${s.num} déplacé au ${nouvelle.split('-').reverse().join('/')}. ${s.agent} le retrouve dans ${billingMonthLabel(moisDst)}.`, 'ok', 7000);
     contratsEgaresCache.splice(index, 1);
     afficherContratsEgares();
@@ -35444,6 +35450,7 @@ async function corrigerDateContratVersAujourdhui(numContrat, ancienneDate, btn){
       return;
     }
     const row = src.rows[idx];
+    const avantTableau = { ...row };
     src.rows.splice(idx, 1);
     row.date = T; row.datePropre = T; row._reviewed = true; delete row._warnings;
     if(moisSrc === moisDst){
@@ -35462,6 +35469,7 @@ async function corrigerDateContratVersAujourdhui(numContrat, ancienneDate, btn){
     await syncProdBoardRealizedForDates([ancienneDate, T]);
     clearRenderCaches();
     logAudit('Admin', 'Date de contrat corrigée', `n° ${numContrat} : ${ancienneDate} → ${T}`);
+    tableauSignaler('corriger', avantTableau, row, { mois: [moisSrc, moisDst] });
     showToast(`✅ Contrat n° ${numContrat} ramené à aujourd'hui.`, 'ok', 5000);
   }catch(e){
     console.error('corrigerDateContratVersAujourdhui', e);
@@ -35486,6 +35494,7 @@ async function corrigerDateContratVers(numContrat, ancienneDate, nouvelleDate){
   const idx = (src.rows || []).findIndex(x => String(x.numContrat || '') === String(numContrat) && x.date === ancienneDate);
   if(idx < 0) return { ok:false, raison:'introuvable' };
   const row = src.rows[idx];
+  const avantTableau = { ...row };
   src.rows.splice(idx, 1);
   row.date = nouvelleDate; row.datePropre = nouvelleDate; row._reviewed = true; delete row._warnings;
   if(moisSrc === moisDst){
@@ -35503,6 +35512,7 @@ async function corrigerDateContratVers(numContrat, ancienneDate, nouvelleDate){
   await syncProdBoardRealizedForDates([ancienneDate, nouvelleDate]);
   clearRenderCaches();
   logAudit('Admin', 'Date de contrat corrigée', `n° ${numContrat} : ${ancienneDate} → ${nouvelleDate}`);
+  tableauSignaler('corriger', avantTableau, row, { mois: [moisSrc, moisDst] });
   return { ok:true };
 }
 
@@ -35743,6 +35753,7 @@ async function supprimerNonConfCoches(monthVal, btn){
   const store = await getBillingNonConf(monthVal);
   const avant = (store.rows || []).length;
   const aRetirer = new Set(coches);
+  const retiresTableau = (store.rows || []).filter(r => { const k = billingDedupKeys(r)[0] || ''; return k && aRetirer.has(k); });
   store.rows = (store.rows || []).filter(r=>{
     const k = billingDedupKeys(r)[0] || '';
     return !(k && aRetirer.has(k));
@@ -35756,6 +35767,7 @@ async function supprimerNonConfCoches(monthVal, btn){
     return;
   }
   logAudit('Backoffice', 'Non conformes supprimés', `${retires} contrat(s) non conforme(s) supprimé(s) sur ${billingMonthLabel(monthVal)} après rapprochement avec le fichier`);
+  retiresTableau.forEach(r => tableauSignaler('supprimer', r, null, { mois: [monthVal] }));
   uiAlert(`${retires} contrat${retires>1?'s':''} retiré${retires>1?'s':''}.`);
   const rep = document.getElementById('ncImportReport');
   if(rep) rep.innerHTML = `<div style="font-size:12.5px; color:var(--green);">✅ ${retires} contrat${retires>1?'s':''} supprimé${retires>1?'s':''}. Relance un import pour refaire le rapprochement.</div>`;
@@ -35990,6 +36002,7 @@ async function retirerNonConforme(monthVal, ident, btn){
     return;
   }
   logAudit('Backoffice', 'Non conforme retiré', `${quoi} — retiré du classeur des non conformes (aucun effet sur la paie)`);
+  tableauSignaler('supprimer', r, null, { mois: [monthVal] });
   await renderNonConfPanel();
   // Le chiffre d'affaires du patron compte ces contrats : il doit etre recalcule tout de suite,
   // sinon la carte continue d'afficher un contrat qui vient d'etre retire.
@@ -36034,6 +36047,7 @@ async function trancherConflitNC(monthVal, cle, choix, btn){
       await renderNonConfPanel();
       return;
     }
+    tableauSignaler('deplacer', c.prod, null, { vers: 'nc', mois: [monthVal, c.prodMois] });
     logAudit('Backoffice', 'Doublon tranché — NON CONFORME',
       `${quoi} — ${qui} : retiré de la production de ${billingMonthLabel(c.prodMois)}, conservé en non conforme`);
   }else{
@@ -36055,6 +36069,7 @@ async function trancherConflitNC(monthVal, cle, choix, btn){
       if(btn) btn.disabled = false;
       return;
     }
+    tableauSignaler('deplacer', c.prod, null, { vers: 'conforme', mois: [monthVal, c.prodMois] });
     logAudit('Backoffice', 'Doublon tranché — CONFORME',
       `${quoi} — ${qui} : ligne non conforme retirée, production inchangée`);
   }
@@ -37595,6 +37610,112 @@ function boutonModifierContrat(mv, r, key, uid){
       <button onclick="modifierContratDepuisFormulaire('${escapeHtml(mv)}', '${String(key).replace(/'/g, "\\'")}', '${formId}')" style="padding:6px 10px; border-radius:7px; border:none; background:var(--green); color:#fff; font-weight:800; cursor:pointer; font-size:12px;">💾 Enregistrer</button>
     </div>`;
 }
+// ═════════════════════════════════════════════════════════════════════
+// 📄 r435 — UNE CORRECTION DANS LE CRM (assistance) SE RÉPERCUTE DANS LE GOOGLE SHEET
+// ═════════════════════════════════════════════════════════════════════
+// Le CRM n'écrit pas lui-même dans le tableau : il envoie la demande au serveur, qui vérifie la ligne, modifie et prévient sur Telegram.
+// Les demandes partent UNE PAR UNE, dans l'ordre ; si la connexion ou le serveur manque, elles restent en attente et repartent seules.
+// Rien ici ne doit jamais bloquer ni faire échouer une correction du CRM. Les rétractations ne sont pas concernées.
+const CORRIGER_SHEET_URL = 'https://europe-west1-pointage-vortex-nova.cloudfunctions.net/corrigerSheet';
+const TABLEAU_FILE = 'tableauAttente';
+let tableauOccupe = false, tableauPrevenu = false;
+function tableauFile(){ try{ return JSON.parse(localStorage.getItem(TABLEAU_FILE) || '[]') || []; }catch(e){ return tableauMemoire.slice(); } }
+let tableauMemoire = [];
+function tableauEcrire(f){ tableauMemoire = f; try{ localStorage.setItem(TABLEAU_FILE, JSON.stringify(f)); }catch(e){} }
+function tableauInfos(row){
+  let d = String((row && row.date) || '');
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(d)){ try{ d = parseContractDate((row && (row.datePropre || row.date)) || '') || ''; }catch(e){ d = ''; } }
+  const t = v => String(v == null ? '' : v).trim();
+  return { numero: t(row && row.numContrat), reference: t(row && row.reference), date: d, agent: t(row && row.agent), nom: t(row && row.nom) };
+}
+// Combien de fois ce contrat existe encore dans la facturation (production + non conformes, ~16 mois) ?
+async function tableauOccurrences(c, moisEnPlus){
+  const nz = v => String(v == null ? '' : v).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const ref = nz(c.reference).length >= 6 ? nz(c.reference) : '';
+  const mois = new Set((moisEnPlus || []).filter(m => /^\d{4}-\d{2}$/.test(m || '')));
+  const n0 = nowMA();
+  for(let i = -2; i <= 13; i++){ const d = new Date(n0.getFullYear(), n0.getMonth() - i, 1); mois.add(billingMonthVal(d.getFullYear(), d.getMonth() + 1)); }
+  let n = 0;
+  for(const m of mois){
+    for(const st of [await getBillingProd(m), await getBillingNonConf(m)]){
+      ((st && st.rows) || []).forEach(r => {
+        if(ref ? nz(r.reference) === ref : (nz(c.numero) && nz(r.numContrat) === nz(c.numero) && nz(r.agent) === nz(c.agent))) n++;
+      });
+    }
+  }
+  return n;
+}
+function tableauDemander(d){
+  const f = tableauFile();
+  d.id = 'T' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  d.par = 'Admin';
+  f.push(d);
+  tableauEcrire(f);
+  setTimeout(tableauEnvoyer, 50);
+}
+// type : 'corriger' (avant, après) · 'deplacer' (vers 'nc' ou 'conforme') · 'supprimer'
+let tableauChaine = Promise.resolve();
+function tableauSignaler(type, avantRow, apresRow, opt){
+  try{
+    const avant = tableauInfos(avantRow), apres = apresRow ? tableauInfos(apresRow) : avant;   // photo immédiate des valeurs
+    tableauChaine = tableauChaine.then(() => tableauPreparer(type, avant, apres, opt)).catch(e => console.warn('tableauSignaler', e));
+  }catch(e){ console.warn('tableauSignaler', e); }
+}
+async function tableauPreparer(type, avant, apres, opt){
+  try{
+    const o = opt || {};
+    if(type === 'corriger' && ['numero', 'reference', 'date', 'agent'].every(k => avant[k] === apres[k])) return;
+    if(typeof isTestAgentName === 'function' && isTestAgentName(avant.agent)) return;
+    let n = 0, doublonCrm = false;
+    try{
+      if(type === 'corriger'){ n = await tableauOccurrences(avant, o.mois); doublonCrm = avant.reference.toLowerCase() !== apres.reference.toLowerCase() || !avant.reference ? n > (avant.reference ? 0 : 1) : n > 1; }
+      else if(type === 'deplacer'){ doublonCrm = (await tableauOccurrences(avant, o.mois)) > 1; }
+      else {
+        if((await tableauOccurrences(avant, o.mois)) > 0){
+          showToast('📄 Tableau Google non modifié : ce contrat existe encore dans le CRM.', 'ok', 7000);
+          return;
+        }
+      }
+    }catch(e){ console.warn('tableau : recherche de doublon', e); doublonCrm = true; }
+    // sans référence, l'agent sert à compter : après un changement d'agent l'ancienne fiche ne doit plus exister
+    tableauDemander({ type: type, avant: avant, apres: apres, vers: o.vers || '', doublonCrm: doublonCrm });
+  }catch(e){ console.warn('tableauSignaler', e); }
+}
+async function tableauEnvoyer(){
+  if(tableauOccupe) return;
+  if(!tableauFile().length) return;
+  let u = null;
+  try{ u = firebase.auth().currentUser; }catch(e){}
+  if(!u || u.email !== 'admin@vortexnova.local'){              // seul l'admin peut demander une modification du tableau
+    if(u && !tableauPrevenu){ tableauPrevenu = true; showToast('⏳ Tableau Google : la correction est gardée, elle partira quand l\'admin sera connecté sur cet appareil.', 'warn', 8000); }
+    return;
+  }
+  tableauOccupe = true;
+  try{
+    while(tableauFile().length){
+      const d = tableauFile()[0];
+      let r, j = {};
+      try{
+        const jeton = await u.getIdToken();
+        r = await fetch(CORRIGER_SHEET_URL, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + jeton }, body: JSON.stringify(d) });
+        j = await r.json().catch(() => ({}));
+      }catch(e){ r = null; }
+      if(!r || (!r.ok && r.status !== 400)){
+        if(!tableauPrevenu){ tableauPrevenu = true; showToast('⏳ Tableau Google pas encore corrigé' + (j.erreur ? ' : ' + j.erreur : ' (serveur injoignable)') + '. La correction est gardée et repartira seule.', 'warn', 8000); }
+        break;
+      }
+      tableauPrevenu = false;
+      tableauEcrire(tableauFile().filter(x => x.id !== d.id));
+      const qui = (d.avant.nom || '?') + ' · n° ' + (d.avant.numero || '?');
+      if(!r.ok || j.etat === 'a_la_main' || j.etat === 'introuvable') await uiAlert('⚠️ Tableau Google — ' + qui + '\n\n' + (j.message || j.erreur || 'Correction refusée.'));
+      else if(j.etat !== 'deja') showToast('📄 ' + qui + ' — ' + j.message, 'ok', 7000);
+      try{ if(window.renderSheetModifs) window.renderSheetModifs(); }catch(e){}
+    }
+  }finally{ tableauOccupe = false; }
+}
+setInterval(tableauEnvoyer, 60000);
+setTimeout(tableauEnvoyer, 15000);
+
 async function modifierContratDepuisFormulaire(mv, key, formId){
   const v = id => (document.getElementById(`${formId}_${id}`) || {}).value;
   const date = v('date');
@@ -37646,6 +37767,7 @@ async function corrigerContrat(mv, key, ch){
   }
   const diff = ['date','numContrat','reference','agent'].filter(f => (avant[f]||'') !== (row[f]||'')).map(f => `${f}: ${avant[f]||'—'} → ${row[f]||'—'}`).join(' · ');
   logAudit('Admin', 'Contrat corrigé', `${row.numContrat || row.reference || key} — ${diff || 'aucun changement'}`);
+  tableauSignaler('corriger', avant, row, { mois: [mv, toMv] });
   billingContractIndexCache = null;
   billingInvalidate();
   clearRenderCaches();
@@ -37837,6 +37959,7 @@ async function marquerInversionNomPrenom(monthVal, key){
   }
   logAudit('Admin', 'Contrat passé en NON CONFORME (inversion nom prénom)',
            `${row.agent} — contrat ${row.numContrat || row.reference || key} — ${monthVal} — l'agent n'est plus payé dessus, le patron oui`);
+  tableauSignaler('deplacer', copie, null, { vers: 'nc', mois: [monthVal] });
   await rafraichirApresMarquage();
   try{ showToast('🔀 Passé en non conforme (inversion nom prénom) : ' + (row.nom || ''), 'ok', 5000); }catch(e){}
 }
@@ -37869,12 +37992,16 @@ async function remettreInversion(monthVal, ident, btn){
   catch(e){ uiAlert("Le contrat est revenu dans la production mais est encore dans les non conformes (enregistrement impossible). Il apparaîtra dans le bandeau « doublons » : tranche-le avec « conforme »."); }
   try{ const iso = parseContractDate(orig.datePropre || orig.date); if(iso) await syncProdBoardRealizedForDates([iso]); }catch(e){}
   logAudit('Admin', 'Inversion nom prénom annulée', `${quoi} — ${monthVal} — contrat remis conforme, payé à l'agent`);
+  tableauSignaler('deplacer', orig, null, { vers: 'conforme', mois: [monthVal] });
   await rafraichirApresMarquage();
   try{ showToast('↩️ Contrat remis comme avant : ' + (r.nom || ''), 'ok', 5000); }catch(e){}
 }
 
 async function deleteContractAndRefresh(monthVal, key, source){
+  const avantSuppr = ((await getBillingProd(monthVal)).rows || []).find(r => billingRowKeys(r).includes(String(key).toLowerCase()) || (r._rid && r._rid === key));
+  const copieSuppr = avantSuppr ? { ...avantSuppr } : null;
   if(!(await deleteContractFromMonth(monthVal, key))) return;
+  if(copieSuppr) tableauSignaler('supprimer', copieSuppr, null, { mois: [monthVal] });
   if(source === 'search') await searchContractGlobal();
   if(source === 'flagged') await renderFlaggedContractsPanel();
   renderBillingAgentSheet();
@@ -38049,6 +38176,7 @@ async function applyAllFlagFixes(){
   list.forEach(f => (parMois[f.mv] = parMois[f.mv] || []).push(f));
   let appliquees = 0, introuvables = 0;
 
+  const aSupprimer = [];
   for(const mv of Object.keys(parMois)){
     const src = await getStore(mv);
     const ops = parMois[mv].slice().sort((a, b) => (b.pos ?? -1) - (a.pos ?? -1));
@@ -38064,6 +38192,7 @@ async function applyAllFlagFixes(){
       const row = src.rows[idx];
 
       if(f.action === 'delete'){
+        aSupprimer.push([{ ...row }, mv]);
         src.rows.splice(idx, 1);
         if(row.agent) retractToFix[`${mv}|${row.agent}`] = true;
         appliquees++;
@@ -38099,6 +38228,7 @@ async function applyAllFlagFixes(){
   }
 
   for(const mv of Object.keys(stores)) await billingSave(billingProdKey(mv), stores[mv]);
+  aSupprimer.forEach(([r, m]) => tableauSignaler('supprimer', r, null, { mois: [m] }));
   for(const ck of Object.keys(retractToFix)){
     const [mv, agent] = ck.split('|');
     if(!agent) continue;
@@ -45710,7 +45840,7 @@ async function renderAssistanceHistory(){
         if(typeof v.message === 'string') v.message = v.message.replace(/^Fait le [^\n]*/, 'Fait le ' + adFrJour(nouvelle));
         v.dateCorrigee = { de: ancienne, vers: nouvelle, le: new Date().toISOString() };
       });
-      maj('✅ Contrat #' + c.numero + ' ramené au ' + adFrJour(nouvelle) + '.\nPense à corriger aussi la date dans le Google Sheet (première colonne), à la main.');
+      maj('✅ Contrat #' + c.numero + ' ramené au ' + adFrJour(nouvelle) + '.\nLe Google Sheet est corrigé automatiquement (tu es prévenu sur Telegram).');
     }catch(err){ maj('❌ ' + (err && err.message ? err.message : err)); }
     finally{ e.occupe = false; e.ts = 0; e.sig = ''; try{ adRendre(); }catch(err){} }
   };
@@ -45738,7 +45868,7 @@ async function renderAssistanceHistory(){
         if(typeof v.message === 'string') v.message = v.message.replace(/^Fait le [^\n]*/, 'Fait le ' + adFrJour(nouvelle));
         v.dateCorrigee = { de: ancienne, vers: nouvelle, le: new Date().toISOString() };
       });
-      maj('✅ Contrat #' + c.numero + ' ramené au ' + adFrJour(nouvelle) + '. Le bilan du jour est à jour.\nPense à corriger aussi la date dans le Google Sheet (première colonne), à la main.');
+      maj('✅ Contrat #' + c.numero + ' ramené au ' + adFrJour(nouvelle) + '. Le bilan du jour est à jour.\nLe Google Sheet est corrigé automatiquement (tu es prévenu sur Telegram).');
     }catch(e){ maj('❌ ' + (e && e.message ? e.message : e)); }
     finally{ m.occupe = false; try{ adRendre(); }catch(e){} }
   };
