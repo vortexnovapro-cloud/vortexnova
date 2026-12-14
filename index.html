@@ -3664,7 +3664,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-14-r438';
+const APP_VERSION = '2026-12-14-r439';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -12760,7 +12760,7 @@ async function exportObjectifSnapshotPDF(){
   if(btn){ btn.disabled = true; btn.textContent = '⏳ Préparation...'; }
   try{
     await ensureJsPDF();
-    const cartes = Array.from(source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)')).map(c => c.outerHTML);
+    const cartes = cartesAvecTitres(Array.from(source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)')).map(c => c.outerHTML));
     const grilleEl = source.querySelector('div[style*="grid-template-columns"]');
     const ouvrir = grilleEl ? `<div style="${grilleEl.getAttribute('style')}">` : '<div style="display:grid; gap:14px;">';
     const avantGrille = (grilleEl && grilleEl.previousElementSibling) ? grilleEl.previousElementSibling.outerHTML : '';
@@ -12862,7 +12862,7 @@ async function exportObjectifSnapshotImage(hq){
     // On récupère les cartes une à une pour pouvoir les répartir sur plusieurs images si l'ensemble
     // ferait une bande trop haute (voir planifierPagesExport). Le bandeau d'alerte éventuel qui
     // précède la grille est conservé sur la première page uniquement.
-    const cartes = Array.from(source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)')).map(c => c.outerHTML);
+    const cartes = cartesAvecTitres(Array.from(source.querySelectorAll('.objsnap-card:not(.objsnap-masquee)')).map(c => c.outerHTML));
     const grilleEl = source.querySelector('div[style*="grid-template-columns"]');
     const ouvrir = grilleEl ? `<div style="${grilleEl.getAttribute('style')}">` : '<div style="display:grid; gap:14px;">';
     const avantGrille = (grilleEl && grilleEl.previousElementSibling) ? grilleEl.previousElementSibling.outerHTML : '';
@@ -13394,6 +13394,16 @@ function blocEnergieBonusHtml(agent, jour){
   return `<div style="margin-top:12px; padding:9px 11px; border-radius:11px; background:rgba(52,183,116,0.12); border:1px solid rgba(52,183,116,0.38); font-size:12.5px; font-weight:700; color:#4f9d78; line-height:1.4;">⚡ ${phrase}</div>`;
 }
 
+// r439 — Bilan de la journée rangé en deux blocs : Assistance puis Énergie, chacun avec son classement.
+function titreBlocClassement(g){
+  return `<div class="objsnap-titre" style="grid-column:1/-1; margin:6px 0 0; font-weight:800; font-size:17px; color:var(--text);">${g === 'energie' ? '⚡ Énergie' : '📋 Assistance'}</div>`;
+}
+// Pour les images et le PDF : le titre voyage avec la première carte de son bloc (seulement s'il y a les deux blocs).
+function cartesAvecTitres(cartes){
+  const groupe = c => (/data-groupe="(assistance|energie)"/.exec(c) || [])[1] || '';
+  if(new Set(cartes.map(groupe).filter(Boolean)).size < 2) return cartes;
+  return cartes.map((c, i)=> groupe(c) && (i === 0 || groupe(c) !== groupe(cartes[i-1])) ? titreBlocClassement(groupe(c)) + c : c);
+}
 async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
   // Un jour non ouvré (week-end, jour férié) n'a pas de bilan à établir : personne n'est censé avoir
   // pointé ni signé de contrat, donc afficher les cartes "0 contrat / pas d'objectif fixé" serait faux et
@@ -13702,7 +13712,10 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
   // Une seule liste, un seul ordre d'affichage : classement combiné équipe + indépendants, du plus
   // au moins de contrats réalisés CE JOUR (alphabétique si égalité) — jamais les indépendants relégués
   // en bloc à la fin, ils sont mélangés à leur place réelle dans le classement.
-  const combinedDayRows = rows.concat(indepRows).sort((a,b)=> allRankByAgent[a.agent].rank - allRankByAgent[b.agent].rank);
+  const ordreBloc = r => groupeClassement(r.agent) === 'energie' ? 1 : 0;
+  const combinedDayRows = rows.concat(indepRows).sort((a,b)=> (ordreBloc(a) - ordreBloc(b)) || (allRankByAgent[a.agent].rank - allRankByAgent[b.agent].rank));
+  const deuxBlocs = new Set(combinedDayRows.map(r=> groupeClassement(r.agent))).size > 1;
+  let blocCourant = null;
 
   // dayOverDayComment est désormais asynchrone (elle regarde l'historique du mois pour graduer le ton
   // des "0 contrat") — on précalcule tous les commentaires en parallèle avant la boucle d'affichage.
@@ -13754,6 +13767,10 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
     // n'a plus de carte personnelle passé son dernier jour travaillé, mais ses contrats réels de ce
     // jour-là (s'il y en a) restent comptés dans le total de l'équipe ci-dessus.
     if(!estSousContrat(r.agent, dateStr, r.realized > 0 || r.objective > 0)) return;
+    if(deuxBlocs && groupeClassement(r.agent) !== blocCourant){
+      blocCourant = groupeClassement(r.agent);
+      html += titreBlocClassement(blocCourant);
+    }
     if(!r.isIndep){
       // ⚡ r354 — Agent « énergie uniquement » : sa carte compare SES énergies du jour à SON objectif
       // énergie du jour. Avant, elle affichait son objectif d'assistance contre 0 assistance signée,
@@ -13831,7 +13848,7 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
           : '');
       const pastilleEnerJour = (!estEnerC && enerJ > 0) ? `<span title="Énergies signées ${dayIsOver ? 'ce jour-là' : "aujourd'hui"}" style="flex-shrink:0; font-size:11px; font-weight:700; color:#34b774; background:rgba(52,183,116,0.14); border:1px solid rgba(52,183,116,0.3); border-radius:20px; padding:3px 9px; white-space:nowrap;">⚡ +${ilekNbG(enerJ)} énergie${enerJ>1?'s':''} ${dayIsOver ? 'ce jour-là' : "aujourd'hui"}</span>` : '';
       const cardShadow = `0 2px 10px rgba(0,0,0,0.18)${podiumColor ? `, 0 0 14px ${podiumColor}40` : ''}${moisEnerAtteint ? ', 0 0 20px rgba(216,178,110,0.45)' : (jourEnerAtteint ? ', 0 0 20px rgba(52,183,116,0.45)' : '')}`;
-      html += `<div class="objsnap-card" style="font-family:'Inter',sans-serif; position:relative; overflow:hidden; padding:19px; border-radius:18px; background:${moisEnerAtteint ? '#2b2718' : (jourEnerAtteint ? '#183029' : 'var(--panel2)')}; border:${cardBorder}; box-shadow:${cardShadow};">
+      html += `<div class="objsnap-card" data-groupe="${groupeClassement(r.agent)}" style="font-family:'Inter',sans-serif; position:relative; overflow:hidden; padding:19px; border-radius:18px; background:${moisEnerAtteint ? '#2b2718' : (jourEnerAtteint ? '#183029' : 'var(--panel2)')}; border:${cardBorder}; box-shadow:${cardShadow};">
         ${rubanEner}
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:8px; min-width:150px; flex:1;">
@@ -13903,7 +13920,7 @@ async function renderObjSnapSingleDay(container, rows, indepRows, dateStr){
       const podiumColor = podiumBorderColor(allRankByAgent[r.agent]?.rank);
       const cardBorder = podiumColor ? `2px solid ${podiumColor}` : `1px solid ${hit?'rgba(79,157,120,0.4)':'rgba(155,89,182,0.3)'}`;
       const cardShadow = `0 2px 10px rgba(0,0,0,0.18)${podiumColor ? `, 0 0 14px ${podiumColor}40` : ''}`;
-      html += `<div class="objsnap-card${isCarteMasquee(r.agent)?' objsnap-masquee':''}" style="font-family:'Inter',sans-serif; padding:19px; border-radius:18px; background:var(--panel2); border:${cardBorder}; box-shadow:${cardShadow};${isCarteMasquee(r.agent)?' opacity:.4;':''}">
+      html += `<div class="objsnap-card${isCarteMasquee(r.agent)?' objsnap-masquee':''}" data-groupe="${groupeClassement(r.agent)}" style="font-family:'Inter',sans-serif; padding:19px; border-radius:18px; background:var(--panel2); border:${cardBorder}; box-shadow:${cardShadow};${isCarteMasquee(r.agent)?' opacity:.4;':''}">
         <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; flex-wrap:wrap;">
           <div style="display:flex; align-items:center; gap:8px; min-width:150px; flex:1;">
             ${agentAvatarHtml(r.agent, 34)}
