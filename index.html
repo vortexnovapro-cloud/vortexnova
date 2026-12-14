@@ -3664,7 +3664,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-14-r435';
+const APP_VERSION = '2026-12-14-r436';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -12578,7 +12578,7 @@ async function getTeamDayTotals(){
   const today = todayStr();
   const enPts = ptsAujourdhui(), cle = enPts ? 'teamDayTotalsPoints' : TEAM_DAY_TOTALS_KEY;
   if(enPts) await enerCharger();
-  if(_teamDayTotalsCache && _teamDayTotalsDay === today) return _teamDayTotalsCache;
+  if(_teamDayTotalsCache && _teamDayTotalsDay === today) return enPts ? totauxAuxValeursActuelles(_teamDayTotalsCache) : _teamDayTotalsCache;
   if(_teamDayTotalsInflight) return _teamDayTotalsInflight;
   _teamDayTotalsInflight = (async ()=>{
     let rec = null;
@@ -12601,10 +12601,16 @@ async function getTeamDayTotals(){
     const garder = new Set(dates);
     Object.keys(rec.totals).forEach(d=>{ if(!garder.has(d)) delete rec.totals[d]; });
     if(aLire.length){ try{ await storageSet(cle, JSON.stringify(rec)); }catch(e){ console.warn('teamDayTotals non enregistré', e); } }
+    if(enPts) totauxAuxValeursActuelles(rec);
     _teamDayTotalsCache = rec; _teamDayTotalsDay = today;
     return rec;
   })();
   try{ return await _teamDayTotalsInflight; } finally { _teamDayTotalsInflight = null; }
+}
+// r436 — chaque journée passée est recomptée depuis ses quantités, avec les valeurs actuelles.
+function totauxAuxValeursActuelles(rec){
+  Object.keys((rec && rec.details) || {}).forEach(d=>{ if(d in rec.totals) rec.totals[d] = rec.details[d].points = ptsDuDetail(rec.details[d]); });
+  return rec;
 }
 function detailEquipeDuJour(board, d){
   const noms = new Set(Object.keys((board && board.agents) || {}).concat(ptsLe(d) ? Object.keys((window.__energieDetailIdx || {})[d] || {}) : []));
@@ -19792,7 +19798,18 @@ async function majBandeauSauvegarde(){
 const DAY_RECORDS_KEY = 'dayRecords';
 const DAY_RECORDS_PTS_KEY = 'dayRecordsPoints';   // à partir de décembre
 function cleRecordsJour(){ return ptsAujourdhui() ? DAY_RECORDS_PTS_KEY : DAY_RECORDS_KEY; }
-// Ancien record (en contrats d'assistance) converti en points : 4 assistances = 1 point.
+// r436 — les records suivent les valeurs ACTUELLES des points. On recalcule depuis les quantités vendues
+// (le détail), jamais depuis un total de points figé avec une ancienne valeur.
+function ptsValeursActuelles(){
+  const v = (typeof window.ptsValeurs === 'function' ? window.ptsValeurs() : {}) || {};
+  return { e: v.energie >= 0 ? Number(v.energie) : 1, w: v.weekend >= 0 ? Number(v.weekend) : 0.5, a: Number(ptsValeurAssistance()) };
+}
+function baremeRecords(){ const v = ptsValeursActuelles(); return [v.e, v.w, v.a].join('|'); }
+function ptsDuDetail(d){
+  const v = ptsValeursActuelles(), n = k => Number((d || {})[k]) || 0;
+  return Math.round((n('assist') * v.a + (n('ilek') + n('premiohm')) * v.e + n('weekend') * v.w) * 100) / 100;
+}
+// Ancien record (en contrats d'assistance) converti en points avec la valeur actuelle d'une assistance.
 function convertirRecordEnPoints(x){
   if(!x) return null;
   const o = { ...x, value: Math.round(x.value * ptsValeurAssistance() * 100) / 100, detail: { assist: x.value } };
@@ -19800,19 +19817,33 @@ function convertirRecordEnPoints(x){
   return o;
 }
 async function bootstrapDayRecordsPoints(){
-  const rec = { perAgent: {}, best: null, bootstrappedAt: new Date().toISOString() };
+  const rec = { perAgent: {}, best: null, bootstrappedAt: new Date().toISOString(), bareme: baremeRecords() };
+  const aujourdhui = todayStr();
+  // Aujourd'hui est volontairement laissé de côté : le calcul normal le compare ensuite au passé.
   const retenir = (a, x)=>{
-    if(!x || !(x.value > 0)) return;
-    if(!rec.perAgent[a] || x.value > rec.perAgent[a].value) rec.perAgent[a] = { value: x.value, date: x.date, detail: x.detail };
-    if(!rec.best || x.value > rec.best.value) rec.best = { value: x.value, date: x.date, agent: a, detail: x.detail };
+    if(!a || !x || !x.detail || x.date === aujourdhui) return;
+    const value = ptsDuDetail(x.detail);
+    if(!(value > 0)) return;
+    const detail = { ...x.detail, points: value };
+    if(!rec.perAgent[a] || value > rec.perAgent[a].value) rec.perAgent[a] = { value, date: x.date, detail };
+    if(!rec.best || value > rec.best.value) rec.best = { value, date: x.date, agent: a, detail };
   };
-  // 1) les anciens records déjà enregistrés
-  try{
-    const res = await storageGet(DAY_RECORDS_KEY);
-    const vieux = res && res.value ? JSON.parse(res.value) : null;
-    Object.keys((vieux && vieux.perAgent) || {}).forEach(a=> retenir(a, convertirRecordEnPoints(vieux.perAgent[a])));
-    if(vieux && vieux.best) retenir(vieux.best.agent, convertirRecordEnPoints(vieux.best));
-  }catch(e){ console.warn('anciens records', e); }
+  const reprendre = (a, x)=>{ for(; x; x = x.prev) retenir(x.agent || a, x); };
+  // Si une lecture échoue, on n'écrit rien : mieux vaut réessayer que remplacer les records par une liste incomplète.
+  let lectureComplete = true;
+  const lire = async cle=>{
+    try{
+      const doc = await db.collection('vortexnova').doc(cle).get();
+      return doc.exists && doc.data().value ? JSON.parse(doc.data().value) : null;
+    }catch(e){ lectureComplete = false; console.warn('records', cle, e); return null; }
+  };
+  // 1) les records déjà enregistrés : ceux d'avant décembre (en contrats) et ceux en points
+  const vieux = await lire(DAY_RECORDS_KEY);
+  Object.keys((vieux && vieux.perAgent) || {}).forEach(a=> reprendre(a, convertirRecordEnPoints(vieux.perAgent[a])));
+  if(vieux && vieux.best) reprendre(vieux.best.agent, convertirRecordEnPoints(vieux.best));
+  const enPoints = await lire(DAY_RECORDS_PTS_KEY);
+  Object.keys((enPoints && enPoints.perAgent) || {}).forEach(a=> reprendre(a, enPoints.perAgent[a]));
+  if(enPoints && enPoints.best) reprendre(enPoints.best.agent, enPoints.best);
   // 2) l'historique des journées terminées (au cas où il manque des records)
   await enerCharger();
   const dates = lastNWorkingDaysBefore(todayStr(), 120);
@@ -19820,9 +19851,10 @@ async function bootstrapDayRecordsPoints(){
     const board = prodBoardCache[d] || await getProdBoard(d);
     prodBoardCache[d] = board;
     const noms = new Set(Object.keys((board && board.agents) || {}).concat(ptsLe(d) ? Object.keys((window.__energieDetailIdx || {})[d] || {}) : []));
-    noms.forEach(a=>{ const det = ptsDetailJour(a, (board.agents || {})[a], d); retenir(a, { value: det.points, date: d, detail: det }); });
+    noms.forEach(a=>{ const det = ptsDetailJour(a, ((board && board.agents) || {})[a], d); retenir(a, { date: d, detail: det }); });
   }));
-  try{ await storageSet(DAY_RECORDS_PTS_KEY, JSON.stringify(rec)); }catch(e){}
+  if(!lectureComplete) rec.incomplet = true;
+  else { try{ await storageSet(DAY_RECORDS_PTS_KEY, JSON.stringify(rec)); }catch(e){} }
   return rec;
 }
 let _dayRecordsCache = null;
@@ -19853,7 +19885,9 @@ async function bootstrapDayRecords(){
   return rec;
 }
 
+function recordsAJour(rec){ return !!(rec && rec.perAgent) && !rec.incomplet && (!ptsAujourdhui() || rec.bareme === baremeRecords()); }
 async function getDayRecords(frais){
+  if(_dayRecordsCache && !recordsAJour(_dayRecordsCache)) _dayRecordsCache = null;   // valeur des points changée
   if(!frais && _dayRecordsCache) return _dayRecordsCache;
   if(!frais && _dayRecordsInflight) return _dayRecordsInflight;   // deux panneaux qui démarrent en même temps
   _dayRecordsInflight = (async ()=>{
@@ -19865,7 +19899,7 @@ async function getDayRecords(frais){
       const res = await storageGet(cleRecordsJour(), frais ? { fresh: true } : undefined);
       if(res && res.value) rec = JSON.parse(res.value);
     }catch(e){}
-    if(!rec || !rec.perAgent) rec = ptsAujourdhui() ? await bootstrapDayRecordsPoints() : await bootstrapDayRecords();
+    if(!recordsAJour(rec)) rec = ptsAujourdhui() ? await bootstrapDayRecordsPoints() : await bootstrapDayRecords();
     _dayRecordsCache = rec;
     return rec;
   })();
@@ -19877,6 +19911,8 @@ function invalidateDayRecordsCache(){ _dayRecordsCache = null; }
 // N'écrit RIEN : la mise à jour du document est faite juste après par enregistrerRecordDuJour, pour
 // que la lecture reste utilisable partout sans effet de bord surprise.
 function evaluerRecordDuJour(rec, agent, dateStr, realized, detail){
+  if(ptsAujourdhui() && !ptsLe(dateStr)) return null;   // une journée d'avant les points ne se compare pas à des points
+  if(rec && rec.incomplet) return null;
   const r = evaluerRecordDuJourBrut(rec, agent, dateStr, realized);
   if(!r || !ptsLe(dateStr)) return r;
   const pa = rec.perAgent ? rec.perAgent[agent] : null;
@@ -19959,8 +19995,10 @@ function evaluerRecordDuJourBrut(rec, agent, dateStr, realized){
 // `prev` pour que la félicitation tienne toute la journée.
 async function enregistrerRecordDuJour(agent, dateStr, realized, detail){
   if(!realized || realized <= 0) return;
+  if(ptsAujourdhui() && !detail) return;   // jamais un nombre de contrats dans la liste en points
   // Relecture fraîche obligatoire : ce document est réécrit EN ENTIER juste en dessous.
   const rec = await getDayRecords(true);
+  if(rec.incomplet) return;
   let change = false;
   const pa = rec.perAgent[agent] || null;
   if(!pa || realized > pa.value){
