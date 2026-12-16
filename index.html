@@ -3664,7 +3664,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-14-r439';
+const APP_VERSION = '2026-12-16-r441';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -5084,12 +5084,23 @@ window.renderSheetModifs = async function(){
   var TITRE = { supprimee:'Ligne supprimée du Sheet', corrigee:'Ligne corrigée dans le Sheet', deplacee:'Ligne déplacée dans le Sheet', doublon_evite:'Doublon évité (rien écrit)', doublon_present:'DOUBLON dans le Sheet', a_la_main:'À vérifier à la main dans le Sheet' };
   var h = '<div class="section-title" style="margin-top:0;">📋 Modifications du Google Sheet ' + (neufs.length ? '<span style="background:' + (graves ? '#e5484d' : '#d97706') + ';color:#fff;border-radius:10px;padding:1px 8px;font-size:12px;">' + neufs.length + ' nouvelle' + (neufs.length > 1 ? 's' : '') + '</span>' : '') + '</div>' +
     '<div class="section-sub">Chaque fois que le serveur touche à ton Sheet (ligne supprimée, corrigée, doublon repéré), c\'est noté ici ET sur Telegram. La ligne d\'avant est gardée : le bouton « Remettre » la remet comme avant.</div>';
+  // r441 — vérification des lignes de contrats qui ne sont plus validés.
+  h += '<div style="margin-bottom:8px;"><button type="button" class="ct-btn" ' + (smEtat.occupe ? 'disabled ' : '') + 'onclick="smVerifier()">🔍 Vérifier le tableau</button></div>';
+  if(smEtat.verif){
+    var fiche = function(f){ return '<div style="font-size:13px;line-height:1.5;">• <b>' + escapeHtml(f.client) + '</b> · n° ' + escapeHtml(f.numero) + ' · ' + escapeHtml(f.agent) + ' · « ' + escapeHtml(f.etat) + ' » · onglet « ' + escapeHtml(f.onglet) + ' », ligne ' + escapeHtml(f.lignes.join(', ')) + (f.pourquoi ? ' — <i>' + escapeHtml(f.pourquoi) + '</i>' : '') + '</div>'; };
+    var V = smEtat.verif;
+    h += '<div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:10px;">';
+    if(!V.aRetirer.length && !V.doutes.length) h += '<div>✅ Aucune ligne en trop trouvée.</div>';
+    if(V.aRetirer.length) h += '<div style="font-weight:800;">À retirer du tableau (' + V.aRetirer.length + ')</div>' + V.aRetirer.map(fiche).join('') + '<button type="button" class="ct-btn nc" style="margin-top:8px;" ' + (smEtat.occupe ? 'disabled ' : '') + 'onclick="smRetirerPerimees()">🗑️ Retirer ces lignes</button>';
+    if(V.doutes.length) h += '<div style="font-weight:800;margin-top:10px;">Doute : à regarder toi-même, rien ne sera touché (' + V.doutes.length + ')</div>' + V.doutes.map(fiche).join('');
+    h += '</div>';
+  }
   if(neufs.length) h += '<div style="margin-bottom:8px;"><button type="button" class="ct-btn" onclick="smTousVus()">✔ Tout marquer comme vu</button></div>';
   if(!l.length) h += '<div class="empty">Aucune modification du Sheet pour le moment.</div>';
   l.slice(0, 20).forEach(function(x){
     var neuf = Date.parse(x.ts) > vu, grave = x.action === 'doublon_present' || x.action === 'a_la_main', d = new Date(x.ts);
     h += '<div style="border:1px solid ' + (grave && neuf ? 'rgba(229,72,77,.7)' : (neuf ? 'rgba(217,119,6,.6)' : 'var(--border)')) + ';border-radius:10px;padding:9px 12px;margin-bottom:7px;' + (neuf ? 'background:' + (grave ? 'rgba(229,72,77,.08)' : 'rgba(217,119,6,.07)') + ';' : '') + '">' +
-      '<div style="font-weight:800;">' + (ICONE[x.action] || '•') + ' ' + escapeHtml(TITRE[x.action] || x.action) + (neuf ? ' <span style="font-size:11px;color:#e5484d;">NOUVEAU</span>' : '') + (x.annule ? ' <span style="font-size:11px;color:#16a34a;">✔ remise comme avant</span>' : '') + '</div>' +
+      '<div style="font-weight:800;">' + (ICONE[x.action] || '•') + ' ' + escapeHtml(TITRE[x.action] || x.action) + (neuf ? ' <span style="font-size:11px;color:#e5484d;">NOUVEAU</span>' : '') + (x.annule ? ' <span style="font-size:11px;color:#16a34a;">✔ remise comme avant</span>' : '') + (x.regle ? ' <span style="font-size:11px;color:#16a34a;">✔ ' + escapeHtml(x.regle) + '</span>' : '') + '</div>' +
       '<div style="font-size:12px;color:var(--muted);margin:2px 0 4px;">' + d.toLocaleDateString('fr-FR') + ' à ' + d.toLocaleTimeString('fr-FR', {hour:'2-digit', minute:'2-digit'}) + ' · ' + escapeHtml(x.produit || '') + ' · onglet « ' + escapeHtml(x.onglet || '') + ' »' + (x.ligne ? ' · ligne ' + x.ligne : '') + '</div>' +
       '<div style="font-size:13px;line-height:1.4;"><b>' + escapeHtml(x.resume || '') + '</b><br>' + escapeHtml(x.raison || '') + '</div>' +
       ((!x.annule && !x.sansRetour) ? '<div style="margin-top:6px;"><button type="button" class="ct-btn nc" ' + (smEtat.occupe ? 'disabled ' : '') + 'onclick="smRemettre(\'' + escapeHtml(x.id) + '\')">↩️ Remettre comme avant</button></div>' : '') + '</div>';
@@ -5103,6 +5114,33 @@ window.renderSheetModifs = async function(){
     if(!dbE.occupe && (!dbE.t || Date.now() - dbE.t > 600000)){ dbE.t = Date.now(); setTimeout(function(){ try{ window.adDbChercher(true); }catch(e){} }, 0); }
   }catch(e){}
   el.innerHTML = h;
+};
+var VERIFIER_TABLEAU_URL = 'https://europe-west1-pointage-vortex-nova.cloudfunctions.net/verifierTableau';
+async function smAppelVerif(corps){
+  var u = firebase.auth().currentUser; if(!u) throw new Error('Session expirée : reconnecte-toi en admin.');
+  var r = await fetch(VERIFIER_TABLEAU_URL, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + (await u.getIdToken()) }, body: JSON.stringify(corps) });
+  var j = await r.json().catch(function(){ return {}; });
+  if(!r.ok) throw new Error(j.erreur || ('Erreur ' + r.status));
+  return j;
+}
+window.smVerifier = async function(){
+  if(smEtat.occupe) return;
+  smEtat.occupe = true; smEtat.verif = null; smEtat.msg = 'Vérification en cours…'; window.renderSheetModifs();
+  try{ smEtat.verif = await smAppelVerif({ mode:'liste' }); smEtat.msg = ''; }
+  catch(e){ smEtat.msg = '⚠️ Vérification impossible : ' + (e && e.message ? e.message : e); }
+  smEtat.occupe = false; window.renderSheetModifs();
+};
+window.smRetirerPerimees = async function(){
+  if(smEtat.occupe || !smEtat.verif || !smEtat.verif.aRetirer.length) return;
+  var l = smEtat.verif.aRetirer;
+  if(!(await uiConfirm({ titre:'Retirer ' + l.length + ' ligne(s) du tableau ?', icone:'🗑️', ton:'warn', texte:'Chaque ligne est gardée : le bouton « Remettre comme avant » la remet.', oui:'Oui, retirer', non:'Annuler' }))) return;
+  smEtat.occupe = true; smEtat.msg = 'Retrait en cours…'; window.renderSheetModifs();
+  try{
+    var j = await smAppelVerif({ mode:'retirer', cles: l.map(function(f){ return f.key; }) });
+    smEtat.msg = '✅ ' + j.retirees + ' ligne(s) retirée(s).' + (j.echecs && j.echecs.length ? ' Non retirées : ' + j.echecs.join(', ') + '.' : '');
+    smEtat.verif = null;
+  }catch(e){ smEtat.msg = '⚠️ Retrait impossible : ' + (e && e.message ? e.message : e) + ' Relance la vérification.'; smEtat.verif = null; }
+  smEtat.occupe = false; window.renderSheetModifs();
 };
 window.smRemettre = async function(id){
   if(smEtat.occupe) return;
@@ -5968,6 +6006,7 @@ function showView(view){
   if(view==='arena'){
     subscribeProdBoard(todayStr());
     renderArena();
+    verifierFenetreIndep();   // r441
   } else if(view==='cash'){
     subscribeProdBoard(todayStr());
     renderCash();
@@ -11008,7 +11047,7 @@ async function renderAgentHistory(){
       const jaMeta = JUSTIFIED_ABSENCE_TYPES[log.justifiedAbsence];
       tagsHtml = `<span class="tag independant"${absenceCommentTitle(log)}>${jaMeta?jaMeta.icon:'🗓️'} ${lbl} · ${justifiedAbsenceStatusSuffix(log.justifiedAbsence)}</span>${absenceAttachmentLinkHtml(log)}`;
     } else {
-      const ev = evaluateDay(log.events, dateStr, await getEffectiveFreeBreakBonus(currentAgent, dateStr, log), agent);
+      const ev = evaluateDay(log.events, dateStr, await getEffectiveFreeBreakBonus(currentAgent, dateStr, log), currentAgent);
       if(ev.lateMinutes > 0){
         const sanction = ev.lateMinutes <= 10 ? '-30min salaire' : 'journée non payée';
         tagsHtml += `<span class="tag late">Retard ${ev.lateMinutes}min · ${sanction}</span>`;
@@ -24139,6 +24178,7 @@ async function onArenaAgentChange(){
   if(selected){
     subscribeProdBoard(todayStr());
     await renderArena();
+    verifierFenetreIndep();   // r441
   }
 }
 
@@ -24196,7 +24236,7 @@ async function etatRappelObjectif(){
     return null;
   }
   const objJour = (getAgentProd(board, currentAgent).objective) || 0;
-  if(!objJour) return { type: 'jour' };
+  if(!objJour && !objEnAttente(currentAgent, d)) return { type: 'jour' };
 
   // Objectif PERSO du mois : facultatif, et seulement réclamé en début de mois — au-delà, insister
   // n'a plus de sens, le mois est déjà bien entamé.
@@ -24212,10 +24252,12 @@ async function majRappelObjectif(){
   const el = document.getElementById('objectifRappelBanner');
   if(!el || _rappelObjEnCours) return;
   _rappelObjEnCours = true;
+  const agentDebut = currentAgent;
   let etat = null;
   try{ etat = await etatRappelObjectif(); }
   catch(e){ console.warn('rappel objectif', e); }
   finally{ _rappelObjEnCours = false; }
+  if(agentDebut !== currentAgent) return majRappelObjectif();   // r440 — le nom a changé pendant la lecture : on recalcule
 
   // r382 — VERROU. Objectif du JOUR : réclamé chaque jour, dès le pointage. Objectif du MOIS : obligatoire
   // le 1er jour travaillé du mois seulement (les jours suivants le bandeau reste, sans verrou).
@@ -24229,6 +24271,9 @@ async function majRappelObjectif(){
   }catch(e){ bloque = false; }
   _objectifBloque = bloque;
   document.body.classList.toggle('objectif-bloque', bloque);
+  // r440 — objectif du JOUR manquant : fenêtre plein écran (agents et superviseurs).
+  if(bloque && etat.type === 'jour') ouvrirFenetreObjectif(currentAgent);
+  else if(!(document.getElementById('fenObj') || { dataset:{} }).dataset.indep) fermerFenetreObjectif();
 
   if(!etat){ el.style.display = 'none'; el.dataset.type = ''; el.style.position = ''; el.style.animation = ''; return; }
   const jour = etat.type === 'jour';
@@ -24258,6 +24303,128 @@ async function majRappelObjectif(){
   if(jour) notifierObjectifManquant();
 }
 var _objectifBloque = false;
+// r441 — sans internet, l'objectif est gardé sur le PC puis envoyé tout seul au retour de la connexion.
+const OBJ_ATTENTE = 'vn_objAttente';
+function objAttenteLire(){ try{ return JSON.parse(localStorage.getItem(OBJ_ATTENTE) || '{}') || {}; }catch(e){ return {}; } }
+function objEnAttente(agent, d){ return (d + '|' + agent) in objAttenteLire(); }
+async function ecrireObjectifJour(agent, d, val, seulementSiVide){
+  const tx = updateProdBoardTx(d, (board)=>{
+    const p = getAgentProd(board, agent);
+    if(seulementSiVide && (p.objective > 0 || p.objectifSaisi)) return false;   // déjà saisi ailleurs : on ne l'écrase pas
+    p.objective = val; p.objectifSaisi = true;
+  });
+  await Promise.race([tx, new Promise((_, non)=>setTimeout(()=>non(new Error('trop long')), 8000))]);
+}
+// Renvoie 'envoye' ou 'garde'. Lève une erreur seulement si le PC ne peut rien garder.
+async function enregistrerObjectif(agent, val){
+  const d = todayStr();
+  if(navigator.onLine){ try{ await ecrireObjectifJour(agent, d, val, false); return 'envoye'; }catch(e){ console.warn('objectif non envoyé', e); } }
+  const f = objAttenteLire(); f[d + '|' + agent] = val;
+  localStorage.setItem(OBJ_ATTENTE, JSON.stringify(f));
+  return 'garde';
+}
+let _objEnvoi = false;
+async function envoyerObjectifsEnAttente(){
+  if(_objEnvoi || !navigator.onLine || !Object.keys(objAttenteLire()).length) return;
+  _objEnvoi = true;
+  try{
+    for(const [cle, val] of Object.entries(objAttenteLire())){
+      const i = cle.indexOf('|');
+      await ecrireObjectifJour(cle.slice(i + 1), cle.slice(0, i), val, true);
+      const f = objAttenteLire(); delete f[cle]; localStorage.setItem(OBJ_ATTENTE, JSON.stringify(f));
+    }
+  }catch(e){ console.warn('envoi des objectifs en attente', e); }
+  _objEnvoi = false;
+}
+window.addEventListener('online', ()=>setTimeout(envoyerObjectifsEnAttente, 1500));
+setInterval(envoyerObjectifsEnAttente, 60000);
+
+// r441 — indépendants : ils ne pointent pas, la fenêtre s'ouvre quand ils choisissent leur nom dans « Mes Objectifs ». 0 accepté.
+async function verifierFenetreIndep(){
+  const agent = currentArenaAgent;
+  if(!agent || !isIndependant(agent)) return;
+  const d = todayStr();
+  if(objEnAttente(agent, d) || document.getElementById('adminPanel').style.display === 'block') return;
+  const board = await getProdBoard(d);
+  const p = getAgentProd(board, agent);
+  if(currentArenaAgent !== agent || p.objective > 0 || p.objectifSaisi) return;
+  ouvrirFenetreObjectif(agent, true);
+}
+
+// r440 — Fenêtre obligatoire de l'objectif du jour. Pas de bouton « Fermer ».
+var _fenObjMinuteur = null;
+function fermerFenetreObjectif(){
+  if(_fenObjMinuteur){ clearInterval(_fenObjMinuteur); _fenObjMinuteur = null; }
+  const f = document.getElementById('fenObj'); if(f) f.remove();
+}
+function ouvrirFenetreObjectif(agent, indep){
+  const deja = document.getElementById('fenObj');
+  if(deja && deja.dataset.agent === agent) return;
+  fermerFenetreObjectif();
+  const f = document.createElement('div'); f.id = 'fenObj'; f.dataset.agent = agent;
+  f.dataset.indep = indep ? '1' : '';
+  f.style.cssText = 'position:fixed;inset:0;z-index:9997;background:rgba(6,9,14,.96);display:flex;overflow:auto;padding:20px;';
+  f.innerHTML = '<div style="margin:auto;width:100%;max-width:460px;background:var(--panel);border:2px solid #e5484d;border-radius:18px;padding:26px 22px;text-align:center;color:var(--text);">' +
+    '<div style="font-size:42px;line-height:1;">🎯</div>' +
+    '<div id="fenObjNom" style="font-size:22px;font-weight:900;margin-top:8px;"></div>' +
+    '<div style="font-size:14px;color:var(--muted);margin-top:4px;">' + (indep ? 'Quel objectif vises-tu aujourd\'hui ?<br><b>C\'est pour toi : aucune obligation de résultat, aucune sanction.</b>' : 'Fixe ton objectif du jour pour continuer.') + '</div>' +
+    '<div id="fenObjBloc"></div>' +
+    '<label for="fenObjInput" style="display:block;margin-top:16px;font-size:13px;color:var(--muted);">Mon objectif aujourd\'hui (points)</label>' +
+    '<input type="text" inputmode="decimal" id="fenObjInput" autocomplete="off" placeholder="0" style="width:130px;margin-top:6px;font-size:28px;text-align:center;padding:10px;border:2px solid rgba(255,215,0,.45);">' +
+    '<div id="fenObjConseil" style="display:none;"></div>' +
+    '<div id="fenObjErreur" style="min-height:18px;margin:8px 0;font-size:13px;font-weight:700;color:#e5484d;"></div>' +
+    '<button type="button" id="fenObjValider" class="arena-btn" style="width:100%;">Valider mon objectif</button>' +
+    '<button type="button" id="fenObjAutre" style="margin-top:14px;background:none;border:none;color:var(--muted);text-decoration:underline;cursor:pointer;font-size:12.5px;">Ce n\'est pas moi</button></div>';
+  document.body.appendChild(f);
+  document.getElementById('fenObjNom').textContent = 'Bonjour ' + firstName(agent);
+  const champ = document.getElementById('fenObjInput');
+  const bouton = document.getElementById('fenObjValider');
+  const valider = async ()=>{
+    const err = document.getElementById('fenObjErreur');
+    const val = ptsSaisie('fenObjInput');
+    if(indep ? !(val >= 0) : !(val > 0)){ err.textContent = indep ? 'Tape un nombre (0 est accepté).' : 'Tape un nombre plus grand que 0.'; return; }
+    bouton.disabled = true; err.textContent = '';
+    let etatEnvoi;
+    try{
+      etatEnvoi = await enregistrerObjectif(agent, val);
+    }catch(e){
+      bouton.disabled = false; err.textContent = "Pas enregistré : vérifie la connexion et réessaie."; return;
+    }
+    fermerFenetreObjectif();
+    showToast(etatEnvoi === 'envoye' ? '🎯 Objectif du jour enregistré : ' + ptsAff(val) : '📶 Pas d\'internet : ton objectif (' + ptsAff(val) + ') est gardé sur ce PC et partira tout seul.', 'ok', 6000);
+    majRappelObjectif();
+    if(document.getElementById('view-arena').classList.contains('active')) renderArena();
+  };
+  bouton.onclick = valider;
+  champ.addEventListener('keydown', (e)=>{ if(e.key === 'Enter') valider(); });
+  champ.addEventListener('input', ()=>{ document.getElementById('fenObjErreur').textContent = ''; });
+  document.getElementById('fenObjAutre').onclick = ()=>{
+    fermerFenetreObjectif();
+    if(indep){ document.getElementById('arenaAgentSelect').value = ''; onArenaAgentChange(); }
+    else { document.getElementById('agentSelect').value = ''; onAgentChange(); }
+  };
+  // Se ferme seule si l'agent est délogué, change, ou si le panneau Admin s'ouvre.
+  _fenObjMinuteur = setInterval(()=>{
+    const parti = indep ? currentArenaAgent !== agent : (currentAgent !== agent || document.getElementById('lockScreen').style.display === 'block');
+    if(parti || document.getElementById('adminPanel').style.display === 'block') fermerFenetreObjectif();
+  }, 500);
+  setTimeout(()=>{ try{ champ.focus(); }catch(e){} }, 50);
+  // Conseil : minimum du mois d'abord, puis objectif fixé (même calcul que « Mes Objectifs »).
+  (async ()=>{
+    try{
+      const d = todayStr(), now = nowMA();
+      const st = await monthlyObjectifStatus(agent, now.getFullYear(), now.getMonth()+1);
+      const vise = Number(await getMonthlyDesiredObjective(agent, now.getFullYear(), now.getMonth()+1)) || 0;
+      const board = await getProdBoard(d);
+      const o = { mini: st.objectif || 0, vise: vise, mois: st.realized || 0, jour: ptsDuJourAgent(agent, getAgentProd(board, agent), d), jours: joursOuvresRestantsAvecAujourdhui(d), sing: 'point', pas: 0.25 };
+      const bloc = document.getElementById('fenObjBloc');
+      if(!bloc || document.getElementById('fenObj').dataset.agent !== agent) return;
+      bloc.innerHTML = conseilHtml(o);
+      window.brancherConseilSaisie('fenetre', o, 'fenObjInput', 'fenObjConseil');
+      if(!document.getElementById('fenObjInput').value) document.getElementById('fenObjConseil').style.display = 'none';   // le grand conseil suffit tant que rien n'est tapé
+    }catch(e){ console.warn('conseil fenêtre objectif', e); }
+  })();
+}
 function secouerBandeauObjectif(){
   const el = document.getElementById('objectifRappelBanner');
   if(!el) return;
@@ -24324,7 +24491,7 @@ async function saveArenaObjectif(){
   // relit et rejoue automatiquement, et un point d'historique est déposé.
   await updateProdBoardTx(dateStr, (board) => {
     const p = getAgentProd(board, currentArenaAgent);
-    p.objective = val;
+    p.objective = val; p.objectifSaisi = true;
   });
   await renderArena();
   majRappelObjectif();   // objectif fixé : le bandeau disparaît dans la seconde
