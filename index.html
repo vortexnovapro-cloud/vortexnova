@@ -238,6 +238,7 @@
   /* r382 — Objectif obligatoire : tant que l'agent n'a pas fixé son objectif, tous les onglets sauf
      « Pointage » et « Mes Objectifs » sont verrouillés (voir majRappelObjectif / showView). */
   body.objectif-bloque .tab-btn:not(#tabAgentBtn):not(#tabArenaBtn){ opacity:0.3; filter:grayscale(1); cursor:not-allowed; }
+  body.objectif-bloque.verrou-sans-nom #tabAdminBtn{ opacity:1; filter:none; cursor:pointer; }
   @keyframes objPulse{ 0%,100%{ box-shadow:0 0 0 0 rgba(229,72,77,0.65); } 50%{ box-shadow:0 0 0 12px rgba(229,72,77,0); } }
   @keyframes objSecoue{ 0%,100%{ transform:translateX(0); } 20%,60%{ transform:translateX(-9px); } 40%,80%{ transform:translateX(9px); } }
   .tab-btn.active{ background: var(--panel2); color: var(--text); border-color: var(--accent-dim); }
@@ -2912,6 +2913,19 @@ async function tryDeviceGateAdmin(){
 
       <div class="admin-subview" id="admin-imports">
 
+        <div class="settings-box" id="ancienTableauBox">
+          <label>🗂️ Vérifier un ancien tableau</label>
+          <div class="section-sub">Pour un mois passé : les lignes des contrats qui ne sont plus validés. Rien n'est retiré sans ton accord.</div>
+          <div style="margin-top:10px;font-weight:700;">🅰️ J'importe un fichier</div>
+          <div class="section-sub">Dans Google Sheets : Fichier → Télécharger → Microsoft Excel. Tu récupères ensuite une copie corrigée.</div>
+          <input type="file" id="atFichier" accept=".xlsx" onchange="atImporter(this)">
+          <div style="margin-top:14px;font-weight:700;">🅱️ Je colle le lien</div>
+          <div class="section-sub">Le CRM corrige directement le tableau Google (une copie de chaque onglet modifié est gardée dedans).</div>
+          <input type="text" id="atLien" placeholder="https://docs.google.com/spreadsheets/d/…" style="width:100%;max-width:520px;">
+          <button type="button" class="ct-btn" onclick="atVerifierLien()">🔍 Vérifier ce lien</button>
+          <div id="atResultat" style="margin-top:12px;"></div>
+        </div>
+
         <div class="settings-box" style="border-color:rgba(184,147,90,0.45);">
           <label>📅 Comment ça marche (ton circuit réel)</label>
           <div class="section-sub" style="line-height:1.7;">
@@ -3664,7 +3678,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-16-r441';
+const APP_VERSION = '2026-12-17-r443';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -5973,7 +5987,7 @@ function renderScheduleHint(){
 
 function showView(view){
   // r382 — objectif obligatoire non fixé : seuls « Pointage » et « Mes Objectifs » restent ouverts.
-  if(typeof _objectifBloque !== 'undefined' && _objectifBloque && view !== 'agent' && view !== 'arena'){
+  if(typeof _objectifBloque !== 'undefined' && _objectifBloque && view !== 'agent' && view !== 'arena' && !(view === 'admin' && !currentAgent)){
     try{ secouerBandeauObjectif(); }catch(e){}
     return;
   }
@@ -24206,7 +24220,8 @@ async function etatRappelObjectif(){
   if(!isWorkingDay(d)) return null;                      // week-end, jour férié
   if(estEnDecouverteLe(currentAgent, d)) return null;    // 🔍 aucun objectif imposé pendant la découverte
   if(isInTraining(currentAgent, d)) return null;         // 🌱 formation écoute
-  if(hasNoObjectif(currentAgent)) return null;           // 🎯 sans objectif
+  // r443 — le Backoffice saisit aussi son objectif (les autres « sans objectif » restent dispensés).
+  if(hasNoObjectif(currentAgent) && !isBackoffice(currentAgent) && getNoObjectifLabel(currentAgent).trim().toLowerCase() !== 'backoffice') return null;
   if(estHorsContrat(currentAgent, d)) return null;       // parti puis revenu
   const arrivee = getAgentStartDate(currentAgent);
   if(arrivee && d < arrivee) return null;                // pas encore embauché
@@ -24235,16 +24250,11 @@ async function etatRappelObjectif(){
     }
     return null;
   }
+  // r443 — objectif du MOIS d'abord (demandé tant qu'il manque, même en cours de mois), puis celui du JOUR.
+  if(await objectifMoisManquant(currentAgent)) return { type: 'mois' };
   const objJour = (getAgentProd(board, currentAgent).objective) || 0;
   if(!objJour && !objEnAttente(currentAgent, d)) return { type: 'jour' };
 
-  // Objectif PERSO du mois : facultatif, et seulement réclamé en début de mois — au-delà, insister
-  // n'a plus de sens, le mois est déjà bien entamé.
-  const now = nowMA();
-  if(workingDaysElapsedForAgent(currentAgent, d) <= 5){
-    const vise = await getMonthlyDesiredObjective(currentAgent, now.getFullYear(), now.getMonth()+1);
-    if(!vise) return { type: 'mois' };
-  }
   return null;
 }
 
@@ -24266,13 +24276,23 @@ async function majRappelObjectif(){
   let bloque = false;
   try{
     const adminOuvert = (document.getElementById('adminPanel') || {}).style && document.getElementById('adminPanel').style.display === 'block';
-    bloque = !!etat && !adminOuvert && !isIndependant(currentAgent)
-      && (etat.type === 'jour' || workingDaysElapsedForAgent(currentAgent, todayStr()) <= 1);
+    bloque = !!etat && !adminOuvert && !isIndependant(currentAgent);
   }catch(e){ bloque = false; }
-  _objectifBloque = bloque;
-  document.body.classList.toggle('objectif-bloque', bloque);
+  // Après « Ce n'est pas moi » : verrou gardé tant que personne n'a choisi son nom et mis son objectif.
+  let sansNom = false;
+  try{
+    if(currentAgent && !etat && verrouPasMoiActif()){
+      const lg = await getDayLog(currentAgent, todayStr());
+      if((lg.events || []).some(e => e.type === 'in')) verrouPasMoi(false);
+    }
+    const adm = document.getElementById('adminPanel');
+    sansNom = !currentAgent && verrouPasMoiActif() && !(adm && adm.style.display === 'block');
+  }catch(e){ console.warn('verrou sans nom', e); }
+  _objectifBloque = bloque || sansNom;
+  document.body.classList.toggle('objectif-bloque', _objectifBloque);
+  document.body.classList.toggle('verrou-sans-nom', sansNom);
   // r440 — objectif du JOUR manquant : fenêtre plein écran (agents et superviseurs).
-  if(bloque && etat.type === 'jour') ouvrirFenetreObjectif(currentAgent);
+  if(bloque && !etat.energie) ouvrirFenetreObjectif(currentAgent, false, etat.type === 'mois');
   else if(!(document.getElementById('fenObj') || { dataset:{} }).dataset.indep) fermerFenetreObjectif();
 
   if(!etat){ el.style.display = 'none'; el.dataset.type = ''; el.style.position = ''; el.style.animation = ''; return; }
@@ -24285,13 +24305,13 @@ async function majRappelObjectif(){
   el.style.borderBottom = '1px solid ' + (jour ? 'rgba(229,90,90,0.5)' : 'rgba(61,139,253,0.5)');
   el.innerHTML = jour
     ? `<span>${etat.energie ? '⚡' : '🎯'} Tu viens de pointer — fixe ton objectif ${motObj} du jour maintenant.</span><span style="padding:6px 16px; border-radius:20px; background:#e5484d; color:#fff; font-weight:900; white-space:nowrap;">Le fixer →</span>`
-    : `<span>🚀 Fixe ton objectif ${motObj} perso du mois — vise ce que tu veux, personne ne t'y oblige.</span><span style="padding:6px 16px; border-radius:20px; background:var(--accent); color:#fff; font-weight:900; white-space:nowrap;">Le fixer →</span>`;
+    : `<span>🚀 Fixe ton objectif ${motObj} du mois.</span><span style="padding:6px 16px; border-radius:20px; background:var(--accent); color:#fff; font-weight:900; white-space:nowrap;">Le fixer →</span>`;
   el.style.display = 'flex';
   if(bloque){
     // Bandeau collé en haut, plus grand, qui pulse : impossible à ignorer.
     const mot = etat.energie ? 'énergie ' : '';
-    const quoi = jour ? `ton objectif ${mot}du jour` : `ton objectif ${mot}du mois (obligatoire le 1er jour travaillé du mois)`;
-    el.style.position = 'sticky'; el.style.top = '0'; el.style.zIndex = '9999';
+    const quoi = jour ? `ton objectif ${mot}du jour` : `ton objectif ${mot}du mois`;
+    el.style.position = 'sticky'; el.style.top = '0'; el.style.zIndex = document.getElementById('fenObj') ? '9996' : '9999';   // derrière la fenêtre d'objectif (9997)
     el.style.fontSize = '19px'; el.style.padding = '20px 18px';
     el.style.background = 'rgba(229,72,77,0.97)'; el.style.color = '#fff';
     el.style.borderBottom = '3px solid #fff';
@@ -24303,6 +24323,9 @@ async function majRappelObjectif(){
   if(jour) notifierObjectifManquant();
 }
 var _objectifBloque = false;
+const VERROU_PAS_MOI = 'vn_verrouPasMoi';
+function verrouPasMoiActif(){ try{ return sessionStorage.getItem(VERROU_PAS_MOI) === todayStr(); }catch(e){ return false; } }
+function verrouPasMoi(on){ try{ if(on) sessionStorage.setItem(VERROU_PAS_MOI, todayStr()); else sessionStorage.removeItem(VERROU_PAS_MOI); }catch(e){} }
 // r441 — sans internet, l'objectif est gardé sur le PC puis envoyé tout seul au retour de la connexion.
 const OBJ_ATTENTE = 'vn_objAttente';
 function objAttenteLire(){ try{ return JSON.parse(localStorage.getItem(OBJ_ATTENTE) || '{}') || {}; }catch(e){ return {}; } }
@@ -24344,12 +24367,51 @@ async function verifierFenetreIndep(){
   const agent = currentArenaAgent;
   if(!agent || !isIndependant(agent)) return;
   const d = todayStr();
-  if(objEnAttente(agent, d) || document.getElementById('adminPanel').style.display === 'block') return;
+  if(document.getElementById('adminPanel').style.display === 'block') return;
+  if(await objectifMoisManquant(agent)){ if(currentArenaAgent === agent) ouvrirFenetreObjectif(agent, true, true); return; }
+  if(objEnAttente(agent, d)) return;
   const board = await getProdBoard(d);
   const p = getAgentProd(board, agent);
   if(currentArenaAgent !== agent || p.objective > 0 || p.objectifSaisi) return;
   ouvrirFenetreObjectif(agent, true);
 }
+
+// r443 — objectif du mois gardé sur le PC s'il ne peut pas partir tout de suite.
+const OBJ_MOIS_ATTENTE = 'vn_objMoisAttente';
+function moisAttenteLire(){ try{ return JSON.parse(localStorage.getItem(OBJ_MOIS_ATTENTE) || '{}') || {}; }catch(e){ return {}; } }
+function cleMois(agent){ const n = nowMA(); return n.getFullYear() + '-' + (n.getMonth()+1) + '|' + agent; }
+async function objectifMoisManquant(agent){
+  if(cleMois(agent) in moisAttenteLire()) return false;
+  const n = nowMA();
+  return !(await getMonthlyDesiredObjective(agent, n.getFullYear(), n.getMonth()+1));
+}
+async function ecrireObjectifMois(agent, year, month, val){
+  delete desiredObjCache[`${year}-${month}:${agent}`];
+  const tache = (async ()=>{
+    if(await getMonthlyDesiredObjective(agent, year, month)) return;   // déjà fixé ailleurs : verrouillé
+    await saveMonthlyDesiredObjective(agent, year, month, val);
+  })();
+  await Promise.race([tache, new Promise((_, non)=>setTimeout(()=>non(new Error('trop long')), 8000))]);
+}
+async function enregistrerObjectifMois(agent, val){
+  const n = nowMA();
+  if(navigator.onLine){ try{ await ecrireObjectifMois(agent, n.getFullYear(), n.getMonth()+1, val); return 'envoye'; }catch(e){ console.warn('objectif du mois non envoyé', e); } }
+  const f = moisAttenteLire(); f[cleMois(agent)] = val;
+  localStorage.setItem(OBJ_MOIS_ATTENTE, JSON.stringify(f));
+  return 'garde';
+}
+async function envoyerObjectifsMois(){
+  if(!navigator.onLine) return;
+  try{
+    for(const [cle, val] of Object.entries(moisAttenteLire())){
+      const i = cle.indexOf('|'), [year, month] = cle.slice(0, i).split('-').map(Number);
+      await ecrireObjectifMois(cle.slice(i + 1), year, month, val);
+      const f = moisAttenteLire(); delete f[cle]; localStorage.setItem(OBJ_MOIS_ATTENTE, JSON.stringify(f));
+    }
+  }catch(e){ console.warn('envoi des objectifs du mois en attente', e); }
+}
+window.addEventListener('online', ()=>setTimeout(envoyerObjectifsMois, 1500));
+setInterval(envoyerObjectifsMois, 60000);
 
 // r440 — Fenêtre obligatoire de l'objectif du jour. Pas de bouton « Fermer ».
 var _fenObjMinuteur = null;
@@ -24357,20 +24419,21 @@ function fermerFenetreObjectif(){
   if(_fenObjMinuteur){ clearInterval(_fenObjMinuteur); _fenObjMinuteur = null; }
   const f = document.getElementById('fenObj'); if(f) f.remove();
 }
-function ouvrirFenetreObjectif(agent, indep){
+function ouvrirFenetreObjectif(agent, indep, mois){
   const deja = document.getElementById('fenObj');
-  if(deja && deja.dataset.agent === agent) return;
+  if(deja && deja.dataset.agent === agent && deja.dataset.mois === (mois ? '1' : '')) return;
   fermerFenetreObjectif();
   const f = document.createElement('div'); f.id = 'fenObj'; f.dataset.agent = agent;
   f.dataset.indep = indep ? '1' : '';
+  f.dataset.mois = mois ? '1' : '';
   f.style.cssText = 'position:fixed;inset:0;z-index:9997;background:rgba(6,9,14,.96);display:flex;overflow:auto;padding:20px;';
   f.innerHTML = '<div style="margin:auto;width:100%;max-width:460px;background:var(--panel);border:2px solid #e5484d;border-radius:18px;padding:26px 22px;text-align:center;color:var(--text);">' +
     '<div style="font-size:42px;line-height:1;">🎯</div>' +
     '<div id="fenObjNom" style="font-size:22px;font-weight:900;margin-top:8px;"></div>' +
-    '<div style="font-size:14px;color:var(--muted);margin-top:4px;">' + (indep ? 'Quel objectif vises-tu aujourd\'hui ?<br><b>C\'est pour toi : aucune obligation de résultat, aucune sanction.</b>' : 'Fixe ton objectif du jour pour continuer.') + '</div>' +
+    '<div style="font-size:14px;color:var(--muted);margin-top:4px;">Fixe ton objectif du ' + (mois ? 'mois' : 'jour') + ' pour continuer.</div>' +
     '<div id="fenObjBloc"></div>' +
-    '<label for="fenObjInput" style="display:block;margin-top:16px;font-size:13px;color:var(--muted);">Mon objectif aujourd\'hui (points)</label>' +
-    '<input type="text" inputmode="decimal" id="fenObjInput" autocomplete="off" placeholder="0" style="width:130px;margin-top:6px;font-size:28px;text-align:center;padding:10px;border:2px solid rgba(255,215,0,.45);">' +
+    '<label for="fenObjInput" style="display:block;margin-top:16px;font-size:13px;color:var(--muted);">' + (mois ? 'Mon objectif ce mois-ci (points)' : 'Mon objectif aujourd\'hui (points)') + '</label>' +
+    '<input type="text" inputmode="decimal" id="fenObjInput" autocomplete="off" style="width:130px;margin-top:6px;font-size:28px;text-align:center;padding:10px;border:2px solid rgba(255,215,0,.45);">' +
     '<div id="fenObjConseil" style="display:none;"></div>' +
     '<div id="fenObjErreur" style="min-height:18px;margin:8px 0;font-size:13px;font-weight:700;color:#e5484d;"></div>' +
     '<button type="button" id="fenObjValider" class="arena-btn" style="width:100%;">Valider mon objectif</button>' +
@@ -24382,8 +24445,22 @@ function ouvrirFenetreObjectif(agent, indep){
   const valider = async ()=>{
     const err = document.getElementById('fenObjErreur');
     const val = ptsSaisie('fenObjInput');
-    if(indep ? !(val >= 0) : !(val > 0)){ err.textContent = indep ? 'Tape un nombre (0 est accepté).' : 'Tape un nombre plus grand que 0.'; return; }
+    if(isNaN(val)){ err.textContent = 'Tape ton objectif.'; return; }
+    if((indep && !mois) ? !(val >= 0) : !(val > 0)){ err.textContent = 'Tape un nombre plus grand que 0.'; return; }
     bouton.disabled = true; err.textContent = '';
+    if(mois){
+      let envoi;
+      try{
+        const n = nowMA(), mini = ptsObjectifAgent(agent, n.getFullYear(), n.getMonth()+1);
+        if(mini > 0 && val < mini){ bouton.disabled = false; err.textContent = 'Ton minimum ce mois-ci est ' + ptsAff(mini) + ' : tape au moins ce chiffre.'; return; }
+        envoi = await enregistrerObjectifMois(agent, val);
+      }catch(e){ bouton.disabled = false; err.textContent = "Pas enregistré : vérifie la connexion et réessaie."; return; }
+      fermerFenetreObjectif();
+      showToast(envoi === 'envoye' ? '🚀 Objectif du mois enregistré : ' + ptsAff(val) : '📶 Pas d\'internet : ton objectif du mois (' + ptsAff(val) + ') est gardé sur ce PC et partira tout seul.', 'ok', 6000);
+      if(indep) await verifierFenetreIndep(); else await majRappelObjectif();   // la fenêtre du jour suit
+      if(document.getElementById('view-arena').classList.contains('active')) renderArena();
+      return;
+    }
     let etatEnvoi;
     try{
       etatEnvoi = await enregistrerObjectif(agent, val);
@@ -24401,7 +24478,7 @@ function ouvrirFenetreObjectif(agent, indep){
   document.getElementById('fenObjAutre').onclick = ()=>{
     fermerFenetreObjectif();
     if(indep){ document.getElementById('arenaAgentSelect').value = ''; onArenaAgentChange(); }
-    else { document.getElementById('agentSelect').value = ''; onAgentChange(); }
+    else { verrouPasMoi(true); document.getElementById('agentSelect').value = ''; onAgentChange(); }
   };
   // Se ferme seule si l'agent est délogué, change, ou si le panneau Admin s'ouvre.
   _fenObjMinuteur = setInterval(()=>{
@@ -24419,6 +24496,7 @@ function ouvrirFenetreObjectif(agent, indep){
       const o = { mini: st.objectif || 0, vise: vise, mois: st.realized || 0, jour: ptsDuJourAgent(agent, getAgentProd(board, agent), d), jours: joursOuvresRestantsAvecAujourdhui(d), sing: 'point', pas: 0.25 };
       const bloc = document.getElementById('fenObjBloc');
       if(!bloc || document.getElementById('fenObj').dataset.agent !== agent) return;
+      if(mois) return;   // fenêtre du mois : pas de conseil du jour
       bloc.innerHTML = conseilHtml(o);
       window.brancherConseilSaisie('fenetre', o, 'fenObjInput', 'fenObjConseil');
       if(!document.getElementById('fenObjInput').value) document.getElementById('fenObjConseil').style.display = 'none';   // le grand conseil suffit tant que rien n'est tapé
@@ -24584,9 +24662,9 @@ function conseilHtml(o){
   }
   const fait = i.jour >= i.n ? ' <span style="color:var(--green);font-weight:800;">· déjà fait ✅</span>' : (i.jour > 0 ? ' <span style="color:var(--muted);">· encore ' + (Math.round((i.n - i.jour) * 100) / 100).toLocaleString('fr-FR') + '</span>' : '');
   return '<div style="' + cadre + '">' +
-    '<div style="font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);">💡 Conseil du jour — pour ton ' + i.nom + ' (' + i.cible + ')</div>' +
+    '<div style="font-size:11px;font-weight:800;letter-spacing:.5px;text-transform:uppercase;color:var(--muted);">💡 Conseil du jour — pour atteindre ton ' + i.nom + ' (' + i.cible + ')</div>' +
     '<div style="font-size:34px;font-weight:900;line-height:1.15;color:var(--gold);">' + i.n.toLocaleString('fr-FR') + ' <span style="font-size:15px;font-weight:700;color:var(--text);">' + (i.n > 1 ? i.plur : i.sing) + ' aujourd\'hui</span>' + fait + '</div>' +
-    '<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Simple suggestion, aucune obligation.</div></div>';
+    '</div>';
 }
 // Message sous la case « mon objectif du jour » : réagit à ce que l'agent tape.
 window.__conseilSaisie = {};
@@ -47294,6 +47372,91 @@ async function forcerAffichage(id){
   };
   window.rdvOnViewChange = function(view){
     if(view === 'rdv'){ peuplerSelect().then(function(){ rendre(); }); rendreAdmin(); }
+  };
+})();
+</script>
+<script>
+// r442 — « Vérifier un ancien tableau » (mois passé) : fichier Excel importé ou lien Google Sheet.
+(function(){
+  var URL_AT = 'https://europe-west1-pointage-vortex-nova.cloudfunctions.net/verifierAncienTableau';
+  var ONGLETS = ['Total', 'Non Conformes', 'Ilek', 'Ohm'];
+  var etat = { mode:'', classeur:null, nom:'', lien:'', res:null, occupe:false };
+  function zone(h){ var z = document.getElementById('atResultat'); if(z) z.innerHTML = h; }
+  function charger(){
+    if(window.ExcelJS) return Promise.resolve();
+    return new Promise(function(ok, non){ var sc = document.createElement('script'); sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'; sc.onload = ok; sc.onerror = function(){ non(new Error('lecteur Excel non chargé : vérifie internet.')); }; document.head.appendChild(sc); });
+  }
+  function texte(v){
+    if(v == null) return '';
+    if(v instanceof Date) return v.toISOString().slice(0,10);
+    if(typeof v === 'object'){ if(v.richText) return v.richText.map(function(t){ return t.text; }).join(''); if('result' in v) return texte(v.result); if('text' in v) return texte(v.text); return ''; }
+    return String(v);
+  }
+  async function appel(corps){
+    var u = firebase.auth().currentUser; if(!u) throw new Error('Session expirée : reconnecte-toi en admin.');
+    var r = await fetch(URL_AT, { method:'POST', headers:{ 'Content-Type':'application/json', 'Authorization':'Bearer ' + (await u.getIdToken()) }, body: JSON.stringify(corps) });
+    var j = await r.json().catch(function(){ return {}; });
+    if(!r.ok) throw new Error(j.erreur || ('erreur ' + r.status + ' (le serveur est-il en ligne ?)'));
+    return j;
+  }
+  function fiche(f){ return '<div style="font-size:13px;line-height:1.6;">• <b>' + escapeHtml(f.client) + '</b> · n° ' + escapeHtml(f.numero) + ' · ' + escapeHtml(f.agent) + ' · « ' + escapeHtml(f.etat) + ' » · onglet « ' + escapeHtml(f.onglet) + ' », ligne ' + escapeHtml(f.lignes.join(', ')) + (f.pourquoi ? ' — <i>' + escapeHtml(f.pourquoi) + '</i>' : '') + '</div>'; }
+  function montrer(){
+    var V = etat.res, h = '';
+    h += '<div class="section-sub">' + V.lecture.map(function(l){ return 'Onglet « ' + escapeHtml(l.onglet) + ' » : ' + l.reconnues + ' ligne(s) reconnue(s) sur ' + l.lignes; }).join('<br>') + '</div>';
+    if(V.lecture.some(function(l){ return l.lignes && l.reconnues < l.lignes / 2; })) h += '<div style="color:#d97706;font-weight:700;">⚠️ Beaucoup de lignes non reconnues : ce tableau n\'est peut-être pas rangé comme celui d\'aujourd\'hui. Vérifie à la main avant de conclure.</div>';
+    if(!V.aRetirer.length && !V.doutes.length) h += '<div>✅ Aucune ligne en trop trouvée parmi les lignes reconnues.</div>';
+    if(V.aRetirer.length) h += '<div style="font-weight:800;margin-top:8px;">À retirer (' + V.aRetirer.length + ')</div>' + V.aRetirer.map(fiche).join('') + '<button type="button" class="ct-btn nc" style="margin-top:8px;" onclick="atCorriger()">' + (etat.mode === 'fichier' ? '💾 Télécharger le fichier corrigé' : '🗑️ Retirer ces lignes du tableau Google') + '</button>';
+    if(V.doutes.length) h += '<div style="font-weight:800;margin-top:10px;">Doute : à regarder toi-même, rien ne sera touché (' + V.doutes.length + ')</div>' + V.doutes.map(fiche).join('');
+    zone(h);
+  }
+  window.atImporter = async function(input){
+    var fichier = input.files && input.files[0]; input.value = '';
+    if(!fichier || etat.occupe) return;
+    etat.occupe = true; etat.res = null; zone('Lecture du fichier…');
+    try{
+      await charger();
+      var wb = new ExcelJS.Workbook(); await wb.xlsx.load(await fichier.arrayBuffer());
+      var onglets = {};
+      wb.worksheets.forEach(function(ws){
+        if(ONGLETS.indexOf(ws.name) < 0) return;
+        var lignes = [];
+        for(var n = 1; n <= ws.rowCount; n++){ var r = ws.getRow(n), l = []; for(var c = 1; c <= 26; c++) l.push(texte(r.getCell(c).value)); lignes.push(l); }
+        onglets[ws.name] = lignes;
+      });
+      if(!Object.keys(onglets).length) throw new Error('aucun onglet Total, Non Conformes, Ilek ou Ohm dans ce fichier.');
+      etat.mode = 'fichier'; etat.classeur = wb; etat.nom = fichier.name;
+      etat.res = await appel({ mode:'liste', onglets: onglets }); montrer();
+    }catch(e){ zone('⚠️ Vérification impossible : ' + escapeHtml(e && e.message ? e.message : String(e))); }
+    etat.occupe = false;
+  };
+  window.atVerifierLien = async function(){
+    var lien = document.getElementById('atLien').value.trim();
+    if(!lien || etat.occupe) return;
+    etat.occupe = true; etat.res = null; zone('Vérification en cours…');
+    try{ etat.mode = 'lien'; etat.lien = lien; etat.res = await appel({ mode:'liste', lien: lien }); montrer(); }
+    catch(e){ zone('⚠️ Vérification impossible : ' + escapeHtml(e && e.message ? e.message : String(e))); }
+    etat.occupe = false;
+  };
+  window.atCorriger = async function(){
+    if(etat.occupe || !etat.res || !etat.res.aRetirer.length) return;
+    var l = etat.res.aRetirer;
+    var fich = etat.mode === 'fichier';
+    if(!(await uiConfirm({ titre: fich ? 'Créer le fichier corrigé ?' : 'Retirer ' + l.length + ' ligne(s) ?', icone:'🗑️', ton:'warn', texte: fich ? l.length + ' ligne(s) seront vidées dans une copie. Ton fichier de départ ne change pas.' : 'Une copie de chaque onglet modifié est gardée dans le tableau.', oui:'Oui', non:'Annuler' }))) return;
+    etat.occupe = true;
+    try{
+      if(fich){
+        // on vide les cases saisies (les formules restent) : supprimer la ligne casserait les calculs du fichier
+        l.forEach(function(f){ var r = etat.classeur.getWorksheet(f.onglet).getRow(f.lignes[0]); r.eachCell(function(c){ if(!c.formula && !(c.value && c.value.sharedFormula)) c.value = null; }); });
+        var tampon = await etat.classeur.xlsx.writeBuffer();
+        var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([tampon])); a.download = etat.nom.replace(/\.xlsx$/i, '') + ' corrige.xlsx'; document.body.appendChild(a); a.click(); a.remove();
+        zone('✅ Fichier corrigé téléchargé : ' + l.length + ' ligne(s) vidée(s).'); etat.res = null;
+      }else{
+        zone('Retrait en cours…');
+        var j = await appel({ mode:'retirer', lien: etat.lien, choix: l.map(function(f){ return { key:f.key, onglet:f.onglet, ligne:f.lignes[0] }; }) });
+        zone('✅ ' + j.retirees + ' ligne(s) retirée(s).' + (j.copies && j.copies.length ? ' Copies gardées : ' + escapeHtml(j.copies.join(', ')) + '.' : '')); etat.res = null;
+      }
+    }catch(e){ zone('⚠️ Correction impossible : ' + escapeHtml(e && e.message ? e.message : String(e)) + ' Relance la vérification.'); etat.res = null; }
+    etat.occupe = false;
   };
 })();
 </script>
