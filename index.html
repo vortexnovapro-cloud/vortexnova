@@ -3678,7 +3678,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-17-r443';
+const APP_VERSION = '2026-12-23-r444';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -44677,25 +44677,25 @@ async function renderAssistanceHistory(){
   // r389 — Détail de ce que le dernier fichier a traité, regroupé par agent. Reste affiché sous les boutons.
   function ilekActionLib(x){
     var a = x.action;
-    return a === 'retire' ? ('✅ retiré' + (x.mois ? ' sur ' + x.mois : '')) : a === 'redonne' ? '↩️ énergie redonnée' : a === 'motif' ? '✏️ motif changé'
+    return a === 'annule' ? ('🚫 annulé : enlevé de la production de ' + x.mois) : a === 'decider' ? '❓ à décider' : a === 'retire' ? ('↩️ retour' + (x.mois ? ' sur la paie de ' + x.mois : '')) : a === 'redonne' ? '↩️ énergie redonnée' : a === 'motif' ? '✏️ motif changé'
       : a === 'averifier' ? '⚠️ à vérifier (rien changé)' : a === 'hors' ? 'ℹ️ prévenu seulement (plus d\'1 mois après l\'activation)' : a === 'ignore' ? '🚫 ignoré (pas conforme dans le CRM)'
-      : a === 'introuvable' ? '🚫 introuvable dans le CRM' : a === 'avant' ? '📊 vendu avant ce mois : rien retiré (1er fichier)' : '📊 statut enregistré';
+      : a === 'introuvable' ? '🚫 introuvable dans le CRM' : a === 'avant' ? '📊 octobre, déjà réglé : rien retiré' : '📊 statut enregistré';
   }
   function adIlekDetailHtml(){
     var D = adIlek.detail; if(!D) return '';
     var par = {}; (D.lignes || []).forEach(function(x){ (par[x.agent] = par[x.agent] || []).push(x); });
     var agents = Object.keys(par).sort(function(a, b){
-      var ra = par[a].filter(function(x){ return x.action === 'retire'; }).length, rb = par[b].filter(function(x){ return x.action === 'retire'; }).length;
+      var ra = par[a].filter(function(x){ return x.action === 'retire' || x.action === 'annule'; }).length, rb = par[b].filter(function(x){ return x.action === 'retire' || x.action === 'annule'; }).length;
       return rb - ra || (a < b ? -1 : 1);
     });
-    var tot = { retire: 0, redonne: 0, hors: 0, averifier: 0 }; (D.lignes || []).forEach(function(x){ if(tot[x.action] != null) tot[x.action]++; });
+    var tot = { annule: 0, retire: 0, redonne: 0, hors: 0, averifier: 0, decider: 0 }; (D.lignes || []).forEach(function(x){ if(tot[x.action] != null) tot[x.action]++; });
     var q = new Date(D.le), quand = q.toLocaleDateString('fr-FR') + ' ' + q.toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
     var h = '<div style="margin:6px 0 10px;padding:10px;border:1px solid var(--border);border-radius:10px;">' +
       '<div style="font-size:13px;"><b>🔎 Détail du dernier fichier</b> — ' + esc(D.fichier) + ' (' + esc(quand) + ', ' + (D.nbLignes || 0) + ' contrats lus)</div>' +
-      '<div style="font-size:12.5px;margin:4px 0 8px;color:var(--muted);">✅ ' + tot.retire + ' retiré(s) · ↩️ ' + tot.redonne + ' redonné(s) · ℹ️ ' + tot.hors + ' prévenu(s) seulement · ⚠️ ' + tot.averifier + ' à vérifier' + (D.premier ? ' · 1er fichier : les autres contrats sont seulement enregistrés comme état de départ' : '') + '</div>';
+      '<div style="font-size:12.5px;margin:4px 0 8px;color:var(--muted);">🚫 ' + tot.annule + ' annulé(s) · ↩️ ' + tot.retire + ' retour(s) · ✅ ' + tot.redonne + ' redonné(s) · ℹ️ ' + tot.hors + ' prévenu(s) seulement · ⚠️ ' + tot.averifier + ' à vérifier · ❓ ' + tot.decider + ' à décider' + (D.premier ? ' · 1er fichier : les autres contrats sont seulement enregistrés comme état de départ' : '') + '</div>';
     if(!agents.length) h += '<div style="font-size:12.5px;">Aucun contrat n\'a changé.</div>';
     agents.forEach(function(ag){
-      var L = par[ag], nr = L.filter(function(x){ return x.action === 'retire'; }).length;
+      var L = par[ag], nr = L.filter(function(x){ return x.action === 'retire' || x.action === 'annule'; }).length;
       h += '<div style="margin-top:8px;"><b>' + esc(ag) + '</b> <span style="color:var(--muted);font-size:12px;">— ' + L.length + ' contrat(s)' + (nr ? ', <b style="color:var(--amber);">' + nr + ' retiré(s)</b>' : '') + '</span></div>';
       L.forEach(function(x){
         h += '<div style="font-size:12.5px;padding:3px 0 3px 10px;border-top:1px solid var(--border);">#' + esc(x.numero) + ' ' + esc(x.client || '') + ' : <b>' + esc(x.de) + ' → ' + esc(x.vers) + '</b>' + (x.raison ? ' (' + esc(x.raison) + ')' : '') +
@@ -44712,7 +44712,7 @@ async function renderAssistanceHistory(){
     [m2, m1, adIlek.mois].forEach(function(m){
       h += '<label style="margin-right:16px;white-space:nowrap;"><input type="checkbox" ' + (P[m] ? 'checked ' : '') + 'onchange="adIlekPaye(\'' + m + '\', this.checked)"> ' + esc(m) + ' : <b>' + (P[m] ? 'payé' : 'pas payé') + '</b></label>';
     });
-    h += '</div><div style="margin-top:4px;color:var(--muted);">Un contrat tombé dans son mois d\'1 mois de responsabilité : si le mois de la vente est <b>payé</b> → retour sur la paie de <b>' + esc(adIlek.mois) + '</b> ; sinon → retiré de la <b>production</b> de son mois.</div>';
+    h += '</div><div style="margin-top:4px;color:var(--muted);">Un contrat perdu : si le mois de la vente est <b>payé</b> → <b>retour</b> sur la paie de <b>' + esc(adIlek.mois) + '</b> ; sinon → <b>annulé</b>, enlevé de la production de son mois.</div>';
     if(!P[m1]) h += '<div style="margin-top:4px;color:var(--amber);">⚠️ ' + esc(m1) + ' n\'est pas coché « payé » : les contrats vendus ce mois-là seront retirés de sa production.</div>';
     return h + '</div>';
   }
@@ -44723,11 +44723,12 @@ async function renderAssistanceHistory(){
     h += '<div><div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;"><b>↩️ Retours Ilek du mois</b><input type="month" value="' + esc(adIlek.mois) + '" onchange="adIlekMois(this.value)"></div>' +
       '<div style="margin:6px 0 10px;padding:10px;border:1px solid var(--border);border-radius:10px;">' +
         '<div style="font-size:12.5px;"><b>📄 Fichier d\'Ilek (un par semaine) — Excel ou CSV</b></div>' +
-        '<div style="font-size:12.5px;color:var(--muted);margin:4px 0 6px;">Le CRM garde le <b>statut de chaque contrat</b> et se met à jour tout seul : un contrat qui devient « Annulé » → <b>1 énergie retirée</b> ; un contrat annulé qui redevient actif → <b>énergie redonnée</b> ; un motif qui change → motif mis à jour. Les brouillons et les autres statuts sont seulement enregistrés. Tu vois la liste de tout ce qui change avant de confirmer ; les retours saisis à la main ne sont jamais touchés (ils sont signalés « à vérifier »). Les nouveaux retours sont posés sur le mois affiché ci-dessus (au tout 1er fichier, les contrats vendus avant ce mois ne sont pas touchés : seulement enregistrés).</div>' +
+        '<div style="font-size:12.5px;color:var(--muted);margin:4px 0 6px;">Sont payés : <b>Actif, Attente réseau, Nouveau</b>. Tout autre statut : <b>annulé</b> si le mois de la vente n\'est pas encore payé (enlevé de sa production), <b>retour</b> s\'il est déjà payé (retiré sur la paie du mois choisi ci-dessus). Un contrat qui a été actif n\'est plus retiré s\'il est perdu plus d\'1 mois après son activation : tu es seulement prévenu. Un contrat jamais activé est retiré sans limite de temps. Tu vois toute la liste avant de cliquer sur « Appliquer » ; un cas douteux attend ta décision.</div>' +
         adIlekPayesHtml() +
         '<input type="file" id="ilekXlsx" accept=".xlsx,.csv" style="max-width:100%;"> ' +
         '<button type="button" class="ct-btn nc" ' + (adIlek.occupe ? 'disabled ' : '') + 'onclick="adIlekFichier()">📄 Lire le fichier</button> ' +
         '<button type="button" class="ct-btn" onclick="adIlekJournal()" title="Ce qui a changé à chaque fichier appliqué">📋 Historique</button></div>' +
+      adIlekDecisionsHtml() +
       adIlekDetailHtml() +
       '<div style="margin:2px 0 10px;font-size:12.5px;color:var(--muted);"><b>🧹 En cas d\'erreur</b> : enlever les retours créés par un fichier sur un mois (ceux saisis à la main ne sont jamais touchés) ' +
         '<input type="month" id="ilekNettoMois" value="' + esc(ilekMoisAvant(adIlek.mois)) + '"> <button type="button" class="ct-btn" ' + (adIlek.occupe ? 'disabled ' : '') + 'onclick="adIlekNettoyer(false)" title="Enlève les retours du fichier sur ce mois. Le CRM garde en mémoire que ces contrats sont annulés : relire le fichier ne les remet pas.">🧹 Enlever</button> ' +
@@ -44736,7 +44737,7 @@ async function renderAssistanceHistory(){
       '<div style="font-size:12.5px;color:var(--muted);margin:4px 0 6px;">Ou colle ici les numéros de contrat Ilek revenus impayés (un par ligne, ou séparés par des espaces). Ils sont retirés sur le mois affiché ci-dessus. Un numéro déjà importé est ignoré.</div>' +
       '<textarea id="ilekImportTxt" rows="3" placeholder="IL-5521&#10;IL-5530" style="width:100%;box-sizing:border-box;"></textarea>' +
       '<div style="margin-top:6px;"><button type="button" class="ct-btn nc" ' + (adIlek.occupe ? 'disabled ' : '') + 'onclick="adIlekImporter()">↩️ Importer ces retours sur ' + esc(adIlek.mois) + '</button></div>' +
-      (duMois.length ? '<div style="margin-top:8px;font-size:13px;">' + duMois.map(function(r){ return '<div style="padding:4px 0;border-top:1px solid var(--border);">#' + esc(r.numero) + ' · ' + esc(r.nom || '') + ' — ' + esc(r.agent) + ' (' + (r.energies || 1) + ' énergie' + ((r.energies || 1) > 1 ? 's' : '') + ')' + (r.motif ? ' · <b style="color:var(--amber);">' + esc(ilekMotifLib(r.motif)) + '</b>' : '') + (r.energie ? ' <span style="color:var(--muted);">(' + esc(r.energie) + ')</span>' : '') + (r.commentaire ? ' <span style="color:var(--muted);">· « ' + esc(r.commentaire) + ' »</span>' : '') + ' <button type="button" class="ct-btn" style="padding:2px 8px;font-size:12px;" data-n="' + esc(r.numero) + '" onclick="adIlekRetirer(this.getAttribute(\'data-n\'))">✖ Retirer</button></div>'; }).join('') + '</div>' : '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;">Aucun retour importé pour ce mois.</div>') +
+      (duMois.length ? '<div style="margin-top:8px;font-size:13px;">' + duMois.map(function(r){ return '<div style="padding:4px 0;border-top:1px solid var(--border);">#' + esc(r.numero) + ' · ' + esc(r.nom || '') + ' — ' + esc(r.agent) + ' (' + (r.energies || 1) + ' énergie' + ((r.energies || 1) > 1 ? 's' : '') + ')' + (r.genre === 'annule' ? ' · 🚫 annulé' : (r.genre === 'retour' ? ' · ↩️ retour (vendu en ' + esc(r.vendu || '?') + ')' : '')) + (r.motif ? ' · <b style="color:var(--amber);">' + esc(ilekMotifLib(r.motif)) + '</b>' : '') + (r.energie ? ' <span style="color:var(--muted);">(' + esc(r.energie) + ')</span>' : '') + (r.commentaire ? ' <span style="color:var(--muted);">· « ' + esc(r.commentaire) + ' »</span>' : '') + ' <button type="button" class="ct-btn" style="padding:2px 8px;font-size:12px;" data-n="' + esc(r.numero) + '" onclick="adIlekRetirer(this.getAttribute(\'data-n\'))">✖ Retirer</button></div>'; }).join('') + '</div>' : '<div style="font-size:12.5px;color:var(--muted);margin-top:6px;">Aucun retour importé pour ce mois.</div>') +
       (adIlek.msg ? '<div style="margin-top:8px;font-size:12.5px;white-space:pre-line;">' + esc(adIlek.msg) + '</div>' : '') + '</div></div>';
     return h;
   }
@@ -45305,7 +45306,7 @@ async function renderAssistanceHistory(){
   //   • reste « Annulé » mais la raison change       → le motif du retour est mis à jour ;
   //   • tout autre cas (retour saisi à la main, Résilié, Brouillon…) → jamais touché tout seul : signalé « à vérifier ».
   // Rien n'est écrit avant ton clic sur la fenêtre de confirmation ; ensuite le détail est gardé dans l'historique (bouton 📋).
-  var ILEK_ETATS = { brouillon:'Brouillon', attentesignature:'Attente signature', attenteempreintebancaire:'Attente empreinte bancaire', attentereseau:'Attente réseau', actif:'Actif', annule:'Annulé', resilie:'Résilié' };
+  var ILEK_ETATS = { brouillon:'Brouillon', attentesignature:'Attente signature', attenteempreintebancaire:'Attente empreinte bancaire', attentereseau:'Attente réseau', nouveau:'Nouveau', actif:'Actif', annule:'Annulé', resilie:'Résilié' };
   var ILEK_REACTIVE = { actif:1, attentereseau:1, attentesignature:1, attenteempreintebancaire:1 };
   function ilekEtatCode(z){ return ilekNormNom(z) || 'inconnu'; }
   function ilekEtatLib(code, brut){ return ILEK_ETATS[code] || (String(brut || '').trim() || 'Inconnu'); }
@@ -45346,6 +45347,11 @@ async function renderAssistanceHistory(){
     if(/^\d{5}(\.\d+)?$/.test(t)){ var n = Number(t); if(n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000).toISOString().slice(0, 10); }
     if((m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t))) return m[1] + '-' + m[2] + '-' + m[3];
     if((m = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(t))) return m[3] + '-' + m[2] + '-' + m[1];
+    // r444 — écriture d'ilek en toutes lettres : « 24 novembre, 2026, 01:00 »
+    if((m = /^(\d{1,2})(?:er)?\s+([^\s,\d]+),?\s+(\d{4})/.exec(t))){
+      var mo = ['janvier','fevrier','mars','avril','mai','juin','juillet','aout','septembre','octobre','novembre','decembre'].indexOf(ilekNormNom(m[2])) + 1;
+      if(mo) return m[3] + '-' + String(mo).padStart(2, '0') + '-' + m[1].padStart(2, '0');
+    }
     return '';
   }
   function ilekPlusUnMois(iso){ var d = new Date(iso + 'T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 10); }
@@ -45356,156 +45362,243 @@ async function renderAssistanceHistory(){
   }
   // Un retour a-t-il été posé PAR UN FICHIER (donc modifiable tout seul) ? Pas un retour saisi à la main ni collé.
   function ilekRetourDeFichier(r){ return !r.manuel && (r.source === 'fichier' || !!r.motifTexte); }
+  // ═══════════════ r444 (23/12) — RÈGLE DU PATRON POUR LE FICHIER ILEK ═══════════════
+  //   • Payés : Actif, Attente réseau, Nouveau.
+  //   • Tout autre statut, mois de la vente PAS payé  → ANNULÉ : retiré de la production de ce mois.
+  //   • Tout autre statut, mois de la vente DÉJÀ payé → RETOUR : retiré sur la paie du mois choisi…
+  //       – jamais activé (resté en attente réseau) : toujours, sans limite de temps ;
+  //       – activé : seulement s'il est perdu dans le mois qui suit l'activation. Après : prévenu, rien n'est retiré.
+  //   • Un doute (déjà perdu dans un ancien fichier, autre numéro, date inconnue…) → « À DÉCIDER » : deux boutons, rien ne se fait seul.
+  // Rien n'est enregistré avant le clic sur « Appliquer ».
+  var ILEK_PAYE = { actif:1, attentereseau:1, nouveau:1 };
+  var ILEK_NON_SIGNE = { brouillon:1, attentesignature:1, attenteempreintebancaire:1 };
+  function ilekTel(z){ return String(z || '').replace(/\D/g, '').slice(-9); }
+  function ilekMemeClient(o, ch){
+    var t1 = ilekTel(o.numerodetelephone), t2 = ilekTel(ch.telephone || ch.numerodetelephone);
+    if(t1.length === 9 && t1 === t2) return true;
+    var n = ilekNormNom(o.nom), p = ilekNormNom(o.prenom), n2 = ilekNormNom(ch.nom), p2 = ilekNormNom(ch.prenom);
+    return !!(n && p && ((n === n2 && p === p2) || (n === p2 && p === n2)));
+  }
+  // Le tri, sans rien écrire : reçoit les lignes du fichier et l'état du CRM, renvoie ce qu'il faut faire.
+  function ilekTrierFichier(lignes, tous, rows, S, PAYES, moisChoisi, aujourdhui){
+    var R = { annules:[], retours:[], redonnes:[], motifs:[], prevenus:[], decider:[], averifier:[], absents:[], octobre:[], pasConformes:[], introuvables:[], detail:[], transitions:{}, newS:Object.assign({}, S), nbLignes:0, nbStatuts:0, premier:Object.keys(S).length === 0 };
+    var idx = {}, parNum = {}, dansFichier = {}, vus = {}, dMin = '', dMax = '';
+    tous.forEach(function(v){ var c = v.champs || {}; [c.numero, c.numeroGaz].forEach(function(z){ var k = ilekNormNum(z); if(k && (!idx[k] || (idx[k].statut !== 'conforme' && v.statut === 'conforme'))) idx[k] = v; }); });
+    rows.forEach(function(r){ [r.numero, r.numeroFichier].forEach(function(z){ var k = ilekNormNum(z); if(k) parNum[k] = r; }); });
+    lignes.forEach(function(o){
+      var k = ilekNormNum(ilekIdPropre(o.subscriptionid)); if(k) dansFichier[k] = o;
+      var d = ilekDateIso(o.datedecreation); if(d){ if(!dMin || d < dMin) dMin = d; if(d > dMax) dMax = d; }
+    });
+    function numsDe(v){ var c = v.champs || {}; return [c.numero, c.type === 'dual' ? c.numeroGaz : ''].map(ilekNormNum).filter(Boolean); }
+    // Un retour déjà enregistré pour ce contrat (y compris un dual retiré en une seule fois : 2 énergies sous un seul numéro).
+    function retourDe(k, v){
+      if(parNum[k]) return parNum[k]; if(!v) return null;
+      var l = numsDe(v).map(function(n){ return parNum[n]; }).filter(function(r){ return r && Number(r.energies) >= 2; }); return l[0] || null;
+    }
+    function moisVenteDe(v){ var m = String(((v && v.champs) || {}).date || '').slice(0, 7); return /^\d{4}-\d{2}$/.test(m) ? m : ''; }
+    // Même client dans le CRM, sous un numéro qui n'existe pas dans le fichier (donc sans doute mal tapé).
+    function autresNumeros(o){
+      var ty = ilekNormNom(o.typedenergie), gaz = ty.indexOf('gaz') >= 0, l = [];
+      tous.forEach(function(v){
+        var c = v.champs || {}; if(v.statut !== 'conforme' || !ilekMemeClient(o, c)) return;
+        if(c.type && c.type !== 'dual' && (c.type === 'gaz') !== gaz) return;
+        var n = (c.type === 'dual' && gaz) ? c.numeroGaz : c.numero, kn = ilekNormNum(n);
+        if(kn && !dansFichier[kn] && !retourDe(kn, v)) l.push({ v: v, num: String(n) });
+      });
+      return l;
+    }
+    var candidatsVus = {};
+    lignes.forEach(function(o){
+      var id = ilekIdPropre(o.subscriptionid), k = ilekNormNum(id);
+      if(!k || vus[k]) return; vus[k] = true; R.nbLignes++;
+      var etat = ilekEtatCode(o.etatducontrat), lib = ilekEtatLib(etat, o.etatducontrat);
+      var raison = String(o.raisondannulation || '').trim(), rn = ilekNormNom(raison);
+      var motif = etat === 'resilie' ? 'résilié' : (rn.indexOf('tract') >= 0 ? 'retractation' : (rn.indexOf('impay') >= 0 ? 'impaye' : 'autre'));
+      var client = [o.prenom, o.nom].filter(Boolean).join(' '), prev = S[k], v = idx[k], row = retourDe(k, v);
+      var etiq = '#' + id + ' ' + client + (v ? ' — ' + v.agent : '');
+      var act = ilekDateIso(o.datedactivation) || (prev && prev.a) || '', perte = ilekDateIso(o.datederesiliation) || aujourdhui;
+      var raisonCourte = etat === 'annule' ? raison.slice(0, 40) : '', memeEtat = !!prev && prev.e === etat;
+      // 1) le statut gardé en mémoire
+      if(!memeEtat || (etat === 'annule' && (prev.r || '') !== raisonCourte)){
+        R.newS[k] = { e: etat, r: raisonCourte, d: aujourdhui };
+        if(lib !== ILEK_ETATS[etat]) R.newS[k].l = lib;
+        if(memeEtat && prev.x) R.newS[k].x = 1;
+        R.nbStatuts++;
+        if(prev && !memeEtat){ var cle = ilekEtatLib(prev.e, prev.l) + ' → ' + lib; R.transitions[cle] = (R.transitions[cle] || 0) + 1; }
+      } else R.newS[k] = Object.assign({}, prev);
+      if(act) R.newS[k].a = act;
+      // 2) ce que ça change
+      var fait = '', moisFait = '', mv = moisVenteDe(v), horsMois = !!act && perte > ilekPlusUnMois(act);
+      function ligneRetour(vv, num, mvv){
+        var paye = !!PAYES[mvv];
+        return { numero: String(num).toUpperCase(), agent: vv.agent, mois: paye ? moisChoisi : mvv, vendu: mvv, genre: paye ? 'retour' : 'annule', energies: 1, nom: nomChamps(vv.champs) || client, motif: motif,
+          motifTexte: etat === 'annule' ? raison : (etat === 'resilie' ? 'Résilié le ' + perte + (act ? ' (activé le ' + act + ')' : '') : 'Statut ilek : ' + lib), energie: String(o.typedenergie || ''), source: 'fichier', le: new Date().toISOString() };
+      }
+      function aDecider(pourquoi, vv, num, mvv){
+        var r = ligneRetour(vv, num, mvv || moisChoisi); if(ilekNormNum(num) !== k) r.numeroFichier = id;
+        R.decider.push({ k: k, statut: R.newS[k], etiq: '#' + id + ' ' + client + ' — ' + vv.agent, lib: lib + (raison ? ' (' + raison + ')' : ''), pourquoi: pourquoi, row: r }); fait = 'decider';
+      }
+      if(ILEK_PAYE[etat]){
+        if(row){
+          if(!ilekRetourDeFichier(row) || ilekNormNum(row.numero) !== k && ilekNormNum(row.numeroFichier) !== k){ R.averifier.push(etiq + ' : un retour est enregistré' + (row.manuel ? ' à la main' : '') + ' sur ' + (row.mois || '?') + ', mais le contrat est « ' + lib + ' » chez ilek'); fait = 'averifier'; }
+          else if(PAYES[row.mois]){ R.averifier.push(etiq + ' : redevenu « ' + lib + ' », mais l\'énergie a été retirée sur la paie de ' + row.mois + ', déjà payée → à redonner toi-même à l\'agent si tu es d\'accord'); fait = 'averifier'; }
+          else { R.redonnes.push({ cle: ilekNormNum(row.numero), etiq: etiq + ' (' + (row.mois || '') + ')', vers: lib }); fait = 'redonne'; }
+        }
+      } else if(!ILEK_ETATS[etat]){
+        if(v && v.statut === 'conforme' && !row){ R.averifier.push(etiq + ' : statut « ' + lib + ' » inconnu du CRM (rien retiré)'); fait = 'averifier'; }
+      } else if(row){
+        if(etat === 'annule' && ilekRetourDeFichier(row) && Number(row.energies) < 2 && (row.motif !== motif || String(row.motifTexte || '') !== raison)){ R.motifs.push({ cle: ilekNormNum(row.numero), etiq: etiq, de: ilekMotifLib(row.motif), vers: ilekMotifLib(motif), motif: motif, raison: raison }); fait = 'motif'; }
+      } else if(!v){
+        if(ILEK_NON_SIGNE[etat] || (prev && prev.x && memeEtat)){ /* un brouillon jamais envoyé au CRM : rien à dire ; ou déjà décidé */ }
+        else {
+          var cand = horsMois ? [] : autresNumeros(o).filter(function(c){ var m = moisVenteDe(c.v); return !(etat === 'annule' && m && m <= '2026-10' && perte <= '2026-11-26'); });
+          if(cand.length) cand.forEach(function(c){ aDecider('numéro absent du CRM, mais ' + c.v.agent + ' a un contrat de ce client sous le numéro #' + c.num + ' (vendu le ' + String((c.v.champs || {}).date || '?').slice(0, 10) + '). Est-ce le même ?', c.v, c.num, moisVenteDe(c.v)); candidatsVus[ilekNormNum(c.num)] = 1; });
+          else if(!memeEtat){ R.introuvables.push(etiq + ' (' + (raison || lib) + ')' + (tous.some(function(c){ return ilekMemeClient(o, c.champs || {}); }) ? ' → ce client a un autre contrat dans le CRM, suivi sous son propre numéro : rien à retirer ici' : ' → aucun contrat de ce client dans le CRM : rien à retirer')); fait = 'introuvable'; }
+        }
+      } else if(v.statut !== 'conforme'){
+        if(!memeEtat && !ILEK_NON_SIGNE[etat]){ R.pasConformes.push(etiq + ' (statut dans le CRM : ' + (v.statut || '?') + ')'); fait = 'ignore'; }
+      } else if(memeEtat && prev.x){ /* déjà décidé par toi : on n'en reparle plus */ }
+      else if(etat === 'annule' && mv && mv <= '2026-10' && perte <= '2026-11-26' && (!prev || memeEtat)){
+        if(!memeEtat){ R.octobre.push(etiq + ' : ' + lib + (raison ? ' (' + raison + ')' : '')); fait = 'avant'; }
+      } else if(horsMois){
+        if(!memeEtat){ R.prevenus.push(etiq + ' : ' + lib + (raison ? ' (' + raison + ')' : '') + ' le ' + perte + ', activé le ' + act); fait = 'hors'; }
+      } else {
+        var frere = ILEK_NON_SIGNE[etat] ? lignes.filter(function(x){ var kx = ilekNormNum(ilekIdPropre(x.subscriptionid)); return kx !== k && ILEK_PAYE[ilekEtatCode(x.etatducontrat)] && !idx[kx] && ilekMemeClient(x, o); })[0] : null;
+        var doute = !mv ? 'date de vente inconnue dans le CRM'
+          : frere ? 'ce client a aussi le contrat #' + ilekIdPropre(frere.subscriptionid) + ' « ' + ilekEtatLib(ilekEtatCode(frere.etatducontrat), frere.etatducontrat) + ' » chez ilek, absent du CRM : l\'agent a peut-être tapé le mauvais numéro'
+          : (memeEtat && etat !== 'annule' && PAYES[mv]) || (memeEtat && etat === 'annule') ? 'il était déjà « ' + lib + ' » dans un ancien fichier et n\'a jamais été retiré'
+          : (R.premier && PAYES[mv] && perte.slice(0, 7) < moisChoisi) ? 'perdu le ' + perte + ', avant ce mois, et le CRM n\'a aucun ancien fichier en mémoire : il a peut-être déjà été réglé'
+          : !act && (etat === 'resilie' || (prev && prev.e === 'actif')) ? 'il a été actif, mais sa date d\'activation est inconnue : impossible de savoir si le mois est dépassé' : '';
+        if(doute) aDecider(doute, v, id, mv);
+        else { var nr = ligneRetour(v, id, mv); (nr.genre === 'annule' ? R.annules : R.retours).push(nr); fait = nr.genre === 'annule' ? 'annule' : 'retire'; moisFait = nr.mois; }
+      }
+      if(fait || (prev && !memeEtat)) R.detail.push({ agent: v ? v.agent : (fait === 'decider' ? R.decider[R.decider.length - 1].row.agent : '(agent inconnu)'), numero: id, client: client, de: prev ? ilekEtatLib(prev.e, prev.l) : '—', vers: lib, raison: raison, act: act, res: ilekDateIso(o.datederesiliation), action: fait || 'enregistre', mois: moisFait });
+    });
+    // 3) contrats conformes du CRM que le fichier ne contient pas (seulement sur la période couverte par le fichier)
+    tous.forEach(function(v){
+      if(v.statut !== 'conforme' || (typeof isTestAgentName === 'function' && isTestAgentName(v.agent))) return;
+      var d = String((v.champs || {}).date || '').slice(0, 10); if(!dMin || d < dMin || d > dMax) return;
+      var m = numsDe(v).filter(function(n){ return !dansFichier[n] && !retourDe(n, v) && !candidatsVus[n]; });
+      if(m.length || !numsDe(v).length) R.absents.push((m.length ? m.map(function(n){ return '#' + n; }).join(' et ') : '(sans numéro)') + ' ' + nomChamps(v.champs) + ' — ' + v.agent + ', vendu le ' + d);
+    });
+    return R;
+  }
+  window.ilekTrierFichier = ilekTrierFichier;   // utilisé aussi par les essais
+  // Lecture stricte : si la base ne répond pas, on s'arrête (sinon un retrait déjà fait serait pris pour inexistant et refait).
+  async function ilekLireStrict(cle, defaut){
+    var sn; try{ sn = await db.collection('vortexnova').doc(cle).get(); }catch(e){ throw new Error('Lecture impossible (connexion ?) : rien n\'a été changé. Réessaie.'); }
+    return sn.exists ? JSON.parse(sn.data().value) : defaut;
+  }
+  async function ilekEtatStrict(){
+    var t = await ilekLireStrict('ilekRetours', { rows: [] }), s = await ilekLireStrict('ilekStatuts', { m: {} }), p = await ilekLireStrict('ilekMoisPayes', { payes: { '2026-10': true } });
+    if(!t || !Array.isArray(t.rows) || !s || !s.m || !p || !p.payes) throw new Error('Données ilek illisibles : rien n\'a été changé.');
+    return { T: t, S: s, PAYES: p.payes };
+  }
+  async function ilekJournalAjouter(item){
+    try{
+      var rj = await storageGet('ilekJournal', { fresh: true }), items = [];
+      try{ var oj = rj && rj.value ? JSON.parse(rj.value) : null; if(oj && Array.isArray(oj.items)) items = oj.items; }catch(e){}
+      items.unshift(Object.assign({ le: new Date().toISOString(), mois: adIlek.mois, lignes: 0, premier: false, nouveaux: [], reactives: [], motifs: [], averifier: [], statuts: [], ignores: [] }, item));
+      await storageSet('ilekJournal', JSON.stringify({ items: items.slice(0, 20) }));
+    }catch(e){ console.warn('Journal Ilek', e); }
+  }
   window.adIlekFichier = async function(){
     if(adIlek.occupe) return;
     var inp = document.getElementById('ilekXlsx'), fichier = inp && inp.files && inp.files[0];
     if(!fichier){ adIlek.msg = '⚠️ Choisis d\'abord le fichier d\'Ilek (.xlsx ou .csv).'; adRendre(); return; }
-    adIlek.occupe = true; adIlek.msg = 'Lecture du fichier…'; adRendre();
+    adIlek.occupe = true; adIlek.detail = null; adIlek.decisions = null; adIlek.msg = 'Lecture du fichier…';
+    var P = adIlekLirePromesse(fichier); adRendre();
     try{
-      var lignes = /\.csv$/i.test(fichier.name) ? await ilekLireCsv(fichier) : await ilekLireXlsx(fichier);
+      var lignes = await P;
       window.ilekInvalider();
-      var tous = sansOhm(await ilekContratsTous()), T = await ilekRetoursLire(), S = await ilekStatutsLire(), PAYES = await ilekPayesLire();
-      var idx = {}; tous.forEach(function(v){ var c = v.champs || {}; [c.numero, c.numeroGaz].forEach(function(z){ var k = ilekNormNum(z); if(k && !idx[k]) idx[k] = v; }); });
-      var parNum = {}; T.rows.forEach(function(r){ parNum[ilekNormNum(r.numero)] = r; });
-      var aujourdhui = new Date().toISOString().slice(0, 10);
-      var premier = Object.keys(S.m).length === 0;
-      var avantListe = [], detail = [], nouveaux = [], reactives = [], motifs = [], averifier = [], horsResp = [], pasConformes = [], introuvables = [], transitions = {}, vus = {}, nbStatutsChanges = 0, nbLignes = 0;
-      var newS = Object.assign({}, S.m);
-      // r386 — 1er fichier seulement : un contrat annulé VENDU AVANT le mois choisi est posé sur son mois de vente (il avait déjà été retiré à l'époque : c'est pour que les statistiques soient justes).
-      // Dès le 2e fichier, tout nouvel annulé est retiré sur le mois choisi (le mois en cours), même s'il a été vendu avant.
-      // r392 — où va le retrait ? Premier fichier : règle r390. Ensuite : mois de la vente pas payé → sa production ; déjà payé → mois en cours.
-      function moisPlacement(v){
-        var mv = String(((v && v.champs) || {}).date || '').slice(0, 7);
-        if(premier || !/^\d{4}-\d{2}$/.test(mv) || mv >= adIlek.mois) return adIlek.mois;
-        return PAYES[mv] ? adIlek.mois : mv;
-      }
-      // r392 — un contrat « introuvable » : on cherche le même client (téléphone ou nom) sous un autre numéro dans le CRM.
-      function trouveAilleurs(o){
-        var nm = ilekNormNom(o.nom), pm = ilekNormNom(o.prenom), tel = String(o.numerodetelephone || '').replace(/\D/g, '').slice(-9), t = [];
-        tous.forEach(function(c){
-          var ch = c.champs || {}, ct = String(ch.telephone || '').replace(/\D/g, '').slice(-9);
-          if((tel.length === 9 && ct === tel) || (nm && ilekNormNom(ch.nom) === nm && (!pm || ilekNormNom(ch.prenom) === pm))) t.push('#' + (ch.numero || '?') + ' ' + c.agent + ' (' + (c.statut || '?') + ', ' + String(ch.date || '').slice(0, 10) + ')');
-        });
-        return t.length ? ' → peut-être sous un autre numéro : ' + t.slice(0, 3).join(' · ') : ' → aucun contrat de ce client dans le CRM';
-      }
-      function moisRetour(v){
-        var mv = String(((v && v.champs) || {}).date || '').slice(0, 7);
-        return (premier && /^\d{4}-\d{2}$/.test(mv) && mv < adIlek.mois) ? mv : adIlek.mois;
-      }
-      lignes.forEach(function(o){
-        var id = ilekIdPropre(o.subscriptionid), k = ilekNormNum(id);
-        if(!k || vus[k]) return; vus[k] = true; nbLignes++;
-        var etat = ilekEtatCode(o.etatducontrat), libEtat = ilekEtatLib(etat, o.etatducontrat);
-        var raison = String(o.raisondannulation || '').trim(), rn = ilekNormNom(raison);
-        var motif = rn.indexOf('tract') >= 0 ? 'retractation' : (rn.indexOf('impay') >= 0 ? 'impaye' : 'autre');
-        var nomClient = [o.prenom, o.nom].filter(Boolean).join(' ');
-        var prev = S.m[k], row = parNum[k], v = idx[k];
-        var etiq = '#' + id + ' ' + nomClient + (v ? ' — ' + v.agent : '');
-        // 1) le statut gardé par le CRM
-        var raisonCourte = etat === 'annule' ? raison.slice(0, 40) : '';
-        if(!prev || prev.e !== etat || (etat === 'annule' && (prev.r || '') !== raisonCourte)){
-          newS[k] = { e: etat, r: raisonCourte, d: aujourdhui };
-          if(libEtat !== ILEK_ETATS[etat]) newS[k].l = libEtat;
-          nbStatutsChanges++;
-          if(prev && prev.e !== etat){ var cle = ilekEtatLib(prev.e, prev.l) + ' → ' + libEtat; transitions[cle] = (transitions[cle] || 0) + 1; }
-        } else { newS[k] = prev; }
-        // r387 — tu es responsable du contrat 1 mois après l'ACTIVATION (jusqu'au 1er prélèvement). Perte au-delà = prévenu seulement.
-        // Sans date d'activation (annulé avant l'activation) → toujours un retour.
-        var actIso = ilekDateIso(o.datedactivation), perteIso = ilekDateIso(o.datederesiliation) || aujourdhui;
-        var horsMois = !!actIso && perteIso > ilekPlusUnMois(actIso);
-        // r390 — 1er fichier : un contrat VENDU AVANT le mois choisi n'est pas touché (ce mois-là est déjà géré) : seulement enregistré.
-        var moisVente = String(((v && v.champs) || {}).date || '').slice(0, 7);
-        var avantMois = premier && /^\d{4}-\d{2}$/.test(moisVente) && moisVente < adIlek.mois;
-        var n0 = [nouveaux.length, reactives.length, motifs.length, averifier.length, horsResp.length, pasConformes.length, introuvables.length, avantListe.length];
-        // 2) ce que ça change pour les retours
-        if(etat === 'annule'){
-          if(row){
-            if(ilekRetourDeFichier(row) && (row.motif !== motif || String(row.motifTexte || '') !== raison)) motifs.push({ numero: k, etiq: etiq, de: ilekMotifLib(row.motif), vers: ilekMotifLib(motif), motif: motif, raison: raison });
-          } else if(prev && prev.e === 'annule'){ /* r391 — déjà connu comme annulé : rien de nouveau, aucun retour recréé */ }
-          else if(!v){ introuvables.push(etiq + ' (' + (raison || 'sans raison') + ')' + trouveAilleurs(o)); }
-          else if(v.statut !== 'conforme'){ pasConformes.push(etiq + ' (statut dans le CRM : ' + (v.statut || '?') + ')'); }
-          else if(avantMois){ avantListe.push(etiq + ' : ' + libEtat + (raison ? ' (' + raison + ')' : '') + ', vendu en ' + moisVente); }
-          else if(horsMois){ if(!prev || prev.e !== etat) horsResp.push(etiq + ' : ' + libEtat + (raison ? ' (' + raison + ')' : '') + ' le ' + perteIso + ', activé le ' + actIso + ' → plus d\'1 mois, rien retiré'); }
-          else nouveaux.push({ numero: id.toUpperCase(), agent: v.agent, mois: moisPlacement(v), vendu: moisVente, energies: 1, nom: nomChamps(v.champs) || nomClient, motif: motif, motifTexte: raison, energie: String(o.typedenergie || ''), source: 'fichier', le: new Date().toISOString() });
-        } else if(row){
-          if(ILEK_REACTIVE[etat] && ilekRetourDeFichier(row)) reactives.push({ numero: k, etiq: '#' + id + ' ' + (row.nom || nomClient) + ' — ' + row.agent + ' (' + (row.mois || '') + ')', vers: libEtat });
-          else averifier.push(etiq + ' : un retour est enregistré' + (row.manuel ? ' à la main' : (row.source === 'retour' ? ' (fichier des retours)' : (ilekRetourDeFichier(row) ? '' : ' (collé)'))) + ', mais le contrat est maintenant « ' + libEtat + ' » chez Ilek');
-        } else if(etat === 'resilie' && (premier || (prev && prev.e !== 'resilie')) && v){
-          // r387 — « Résilié » : même règle de responsabilité d'1 mois que pour un annulé.
-          if(v.statut !== 'conforme') pasConformes.push(etiq + ' (statut dans le CRM : ' + (v.statut || '?') + ')');
-          else if(avantMois) avantListe.push(etiq + ' : ' + libEtat + ', vendu en ' + moisVente);
-          else if(!actIso) averifier.push(etiq + ' : passé « Résilié » sans date d\'activation dans le fichier (rien retiré, à regarder)');
-          else if(horsMois) horsResp.push(etiq + ' : ' + libEtat + ' le ' + perteIso + ', activé le ' + actIso + ' → plus d\'1 mois, rien retiré');
-          else nouveaux.push({ numero: id.toUpperCase(), agent: v.agent, mois: moisPlacement(v), vendu: moisVente, energies: 1, nom: nomChamps(v.champs) || nomClient, motif: 'résilié', motifTexte: 'Résilié le ' + perteIso + ' (activé le ' + actIso + ')', energie: String(o.typedenergie || ''), source: 'fichier', le: new Date().toISOString() });
-        } else if(prev && prev.e === 'actif' && (etat === 'brouillon' || ILEK_REACTIVE[etat])){
-          if(etat !== 'actif') averifier.push(etiq + ' : était « Actif » au dernier fichier, maintenant « ' + libEtat + ' » (rien retiré, à regarder)');
-        }
-        // r389 — détail contrat par contrat : tout ce que le CRM a fait (ou seulement noté) pour ce contrat.
-        var actD = nouveaux.length > n0[0] ? 'retire' : (reactives.length > n0[1] ? 'redonne' : (motifs.length > n0[2] ? 'motif' : (averifier.length > n0[3] ? 'averifier' : (avantListe.length > n0[7] ? 'avant' : (horsResp.length > n0[4] ? 'hors' : (pasConformes.length > n0[5] ? 'ignore' : (introuvables.length > n0[6] ? 'introuvable' : 'enregistre')))))));
-        if(actD !== 'enregistre' || (!premier && prev && prev.e !== etat)){
-          detail.push({ agent: v ? v.agent : '(agent inconnu)', numero: id, client: nomClient, de: prev ? ilekEtatLib(prev.e, prev.l) : '—', vers: libEtat, raison: raison, act: actIso, res: ilekDateIso(o.datederesiliation), action: actD, mois: actD === 'retire' ? nouveaux[nouveaux.length - 1].mois : '' });
-        }
-      });
-      // Les statuts très anciens (plus revus depuis 200 jours) sortent de la mémoire pour qu'elle reste petite.
-      var limite = new Date(Date.now() - 200 * 86400000).toISOString().slice(0, 10);
-      Object.keys(newS).forEach(function(k){ if(!vus[k] && newS[k] && newS[k].d && newS[k].d < limite && newS[k].e !== 'annule') delete newS[k]; });
-      var nbRetourChanges = nouveaux.length + reactives.length + motifs.length;
-      var listeTrans = Object.keys(transitions).sort(function(a, b){ return transitions[b] - transitions[a]; }).map(function(t){ return t + ' : ' + transitions[t]; });
-      var cpt = {}; nouveaux.forEach(function(r){ var l = ilekMotifLib(r.motif); cpt[l] = (cpt[l] || 0) + 1; });
-      var resume = Object.keys(cpt).map(function(l){ return cpt[l] + ' ' + l; }).join(', ');
-      var ignores = [];
-      if(pasConformes.length) ignores.push('Pas « conformes » dans le CRM (ignorés) : ' + pasConformes.join(' · '));
-      if(introuvables.length) ignores.push('Introuvables dans le CRM (ignorés) : ' + introuvables.join(' · '));
+      var tous = sansOhm(await ilekContratsTous()), E0 = await ilekEtatStrict(), T = E0.T, S = E0.S, PAYES = E0.PAYES;
+      if(PAYES[adIlek.mois]){ adIlek.msg = '⚠️ ' + adIlek.mois + ' est coché « payé » : un retour posé dessus ne serait jamais retenu. Choisis le mois en cours (pas encore payé), puis relis le fichier. Rien n\'a été changé.'; return; }
+      if(!tous.length){ adIlek.msg = '❌ Aucun contrat ilek lu dans le CRM (connexion ?). Rien n\'a été changé.'; return; }
+      var R = ilekTrierFichier(lignes, tous, T.rows, S.m, PAYES, adIlek.mois, todayStr());
+      var newS = R.newS, limite = new Date(Date.now() - 200 * 86400000).toISOString().slice(0, 10), presents = {};
+      lignes.forEach(function(o){ presents[ilekNormNum(ilekIdPropre(o.subscriptionid))] = 1; });
+      Object.keys(newS).forEach(function(k){ if(!presents[k] && newS[k] && newS[k].d && newS[k].d < limite && newS[k].e !== 'annule') delete newS[k]; });
+      var nouveaux = R.annules.concat(R.retours), listeTrans = Object.keys(R.transitions).sort(function(a, b){ return R.transitions[b] - R.transitions[a]; }).map(function(t){ return t + ' : ' + R.transitions[t]; });
       var liste = [];
-      if(nouveaux.length){ liste.push('↩️ NOUVEAUX RETOURS — énergie retirée (' + nouveaux.length + ')'); nouveaux.forEach(function(r){ liste.push('   #' + r.numero + ' — ' + r.agent + ' · ' + ilekMotifLib(r.motif) + (r.energie ? ' (' + r.energie + ')' : '') + (r.mois !== adIlek.mois ? ' → sur la PRODUCTION de ' + r.mois + ' (ce mois n\'est pas encore payé)' : ((r.vendu && r.vendu < adIlek.mois) ? ' → retour sur la paie de ' + adIlek.mois + ' (' + r.vendu + ' déjà payé)' : ''))); }); }
-      if(reactives.length){ liste.push('✅ REVENUS ACTIFS — énergie REDONNÉE à l\'agent (' + reactives.length + ')'); reactives.forEach(function(r){ liste.push('   ' + r.etiq + ' : Annulé → ' + r.vers); }); }
-      if(avantListe.length){ liste.push('📊 VENDUS AVANT CE MOIS — rien retiré, seulement enregistrés (' + avantListe.length + ')'); avantListe.forEach(function(a){ liste.push('   ' + a); }); }
-      if(horsResp.length){ liste.push('ℹ️ PLUS D\'1 MOIS APRÈS L\'ACTIVATION — tu n\'es plus responsable, rien n\'est retiré (' + horsResp.length + ')'); horsResp.forEach(function(a){ liste.push('   ' + a); }); }
-      if(motifs.length){ liste.push('✏️ MOTIF CHANGÉ (' + motifs.length + ')'); motifs.forEach(function(m){ liste.push('   ' + m.etiq + ' : ' + m.de + ' → ' + m.vers); }); }
-      if(averifier.length){ liste.push('⚠️ À VÉRIFIER — rien n\'est changé tout seul (' + averifier.length + ')'); averifier.forEach(function(a){ liste.push('   ' + a); }); }
-      if(premier) liste.push('📊 Premier fichier : ' + nbLignes + ' contrats enregistrés comme état de départ.');
-      else if(listeTrans.length){ liste.push('📊 CHANGEMENTS DE STATUT (' + nbStatutsChanges + ')'); listeTrans.forEach(function(t){ liste.push('   ' + t); }); }
-      ignores.forEach(function(t){ liste.push('🚫 ' + t); });
-
-      adIlek.detail = { fichier: fichier.name, le: new Date().toISOString(), mois: adIlek.mois, nbLignes: nbLignes, premier: premier, lignes: detail };
-      if(!nbRetourChanges && !nbStatutsChanges && !horsResp.length){
-        adIlek.msg = 'Aucun changement depuis le dernier fichier (' + nbLignes + ' contrats lus).' + (averifier.length ? '\n⚠️ Toujours à vérifier (rien n\'est changé tout seul) :\n   ' + averifier.join('\n   ') : '') + (ignores.length ? '\n' + ignores.join('\n') : ''); return;
+      function bloc(titre, l, f){ if(l.length){ liste.push(titre + ' (' + l.length + ')'); l.forEach(function(x){ liste.push('   ' + (f ? f(x) : x)); }); } }
+      function ligne(r){ return '#' + r.numero + ' ' + r.nom + ' — ' + r.agent + ' · ' + (r.motifTexte || ilekMotifLib(r.motif)) + (r.energie ? ' · ' + r.energie : '') + (r.genre === 'annule' ? ' → enlevé de la production de ' + r.mois : ' → vendu en ' + r.vendu + ', retiré sur la paie de ' + r.mois); }
+      bloc('🚫 ANNULÉS — mois pas encore payé, enlevés de la production', R.annules, ligne);
+      bloc('↩️ RETOURS — déjà payés, retirés sur la paie de ' + adIlek.mois, R.retours, ligne);
+      bloc('✅ REDEVENUS BONS — énergie redonnée à l\'agent', R.redonnes, function(r){ return r.etiq + ' → ' + r.vers; });
+      bloc('ℹ️ PRÉVENU — perdus plus d\'1 mois après l\'activation, rien n\'est retiré', R.prevenus);
+      bloc('❓ À DÉCIDER — rien n\'est fait, tu choisiras après, sous les boutons', R.decider, function(d){ return d.etiq + ' · ' + d.lib + ' : ' + d.pourquoi; });
+      bloc('⚠️ À VÉRIFIER — rien n\'est changé tout seul', R.averifier);
+      bloc('🔍 CONFORMES CHEZ TOI MAIS ABSENTS DU FICHIER — à vérifier, rien n\'est retiré', R.absents);
+      bloc('✏️ MOTIF CHANGÉ', R.motifs, function(m){ return m.etiq + ' : ' + m.de + ' → ' + m.vers; });
+      bloc('📊 OCTOBRE — déjà réglé, on n\'y touche pas', R.octobre);
+      bloc('➖ Pas conformes dans le CRM, donc pas payés : rien à retirer', R.pasConformes);
+      bloc('➖ Introuvables dans le CRM', R.introuvables);
+      bloc('📊 Changements de statut', listeTrans);
+      if(R.premier) liste.push('📊 Premier fichier : ' + R.nbLignes + ' contrats enregistrés comme état de départ.');
+      var change = nouveaux.length + R.redonnes.length + R.motifs.length;
+      function montrer(){
+        adIlek.detail = { fichier: fichier.name, le: new Date().toISOString(), mois: adIlek.mois, nbLignes: R.nbLignes, premier: R.premier, lignes: R.detail };
+        adIlek.decisions = R.decider;
       }
-      if(nbRetourChanges){
-        var texte = [];
-        if(nouveaux.length){
-          var parMois = {}; nouveaux.forEach(function(r){ parMois[r.mois] = (parMois[r.mois] || 0) + 1; });
-          texte.push(Object.keys(parMois).sort().map(function(m){ return parMois[m] + ' énergie(s) retirée(s) sur ' + m; }).join(', ') + (resume ? ' (' + resume + ')' : ''));
-        }
-        if(reactives.length) texte.push(reactives.length + ' énergie(s) redonnée(s)');
-        if(motifs.length) texte.push(motifs.length + ' motif(s) changé(s)');
-        if(!(await uiConfirm({ titre:'Appliquer ce fichier Ilek ?', icone:'🔄', ton:'warn', texte: texte.join(' · ') + '. 1 pour 1, sans division.', liste: liste, oui:'Appliquer', non:'Annuler' }))){ adIlek.detail = null; adIlek.msg = 'Annulé : rien n\'a été changé.'; return; }
+      if(!change && !R.nbStatuts){ montrer(); adIlek.msg = 'Aucun changement depuis le dernier fichier (' + R.nbLignes + ' contrats lus).' + (liste.length ? '\n' + liste.join('\n') : ''); return; }
+      var parMois = {}; R.annules.forEach(function(r){ parMois[r.mois] = (parMois[r.mois] || 0) + 1; });
+      var texte = [];
+      Object.keys(parMois).sort().forEach(function(m){ texte.push(parMois[m] + ' annulé(s) enlevé(s) de la production de ' + m); });
+      if(R.retours.length) texte.push(R.retours.length + ' retour(s) sur la paie de ' + adIlek.mois);
+      if(R.redonnes.length) texte.push(R.redonnes.length + ' énergie(s) redonnée(s)');
+      if(!change) texte.push('Aucune énergie à retirer ni à redonner : seuls les statuts seront enregistrés');
+      if(!(await uiConfirm({ titre:'Appliquer ce fichier Ilek ?', icone:'🔄', ton:'warn', texte: texte.join(' · ') + '. 1 ligne = 1 énergie.', liste: liste, oui:'Appliquer', non:'Annuler' }))){ adIlek.msg = 'Annulé : rien n\'a été changé.'; return; }
+      if(change){
         window.ilekInvalider();
-        var T2 = await ilekRetoursLire(), rows = T2.rows.slice();
-        var rm = {}; reactives.forEach(function(r){ rm[r.numero] = true; });
-        rows = rows.filter(function(x){ return !rm[ilekNormNum(x.numero)]; });
-        motifs.forEach(function(m){ rows.forEach(function(x){ if(ilekNormNum(x.numero) === m.numero){ x.motif = m.motif; x.motifTexte = m.raison; } }); });
+        var T2 = (await ilekEtatStrict()).T;
+        var enleve = {}; R.redonnes.forEach(function(r){ enleve[r.cle] = true; });
+        var rows = T2.rows.filter(function(x){ return !(enleve[ilekNormNum(x.numero)] && ilekRetourDeFichier(x)); });
+        R.motifs.forEach(function(m){ rows.forEach(function(x){ if(ilekNormNum(x.numero) === m.cle){ x.motif = m.motif; x.motifTexte = m.raison; } }); });
         nouveaux.forEach(function(r){ if(!rows.some(function(x){ return ilekNormNum(x.numero) === ilekNormNum(r.numero); })) rows.push(r); });
-        var ok = await storageSet('ilekRetours', JSON.stringify({ rows: rows }));
-        if(!ok){ adIlek.msg = '❌ Enregistrement impossible : rien n\'a été changé.'; return; }
+        if(!(await storageSet('ilekRetours', JSON.stringify({ rows: rows })))){ adIlek.msg = '❌ Enregistrement impossible : rien n\'a été changé.'; return; }
       }
       var okS = await storageSet('ilekStatuts', JSON.stringify({ m: newS, maj: new Date().toISOString() }));
-      // Historique : ce qui a changé, gardé pour pouvoir le relire plus tard (20 derniers fichiers).
-      try{
-        var rj = await storageGet('ilekJournal', { fresh: true }), items = [];
-        try{ var oj = rj && rj.value ? JSON.parse(rj.value) : null; if(oj && Array.isArray(oj.items)) items = oj.items; }catch(e){}
-        items.unshift({ le: new Date().toISOString(), fichier: fichier.name, mois: adIlek.mois, lignes: nbLignes, premier: premier,
-          nouveaux: nouveaux.map(function(r){ return '#' + r.numero + ' ' + r.agent + ' · ' + ilekMotifLib(r.motif); }),
-          reactives: reactives.map(function(r){ return r.etiq + ' → ' + r.vers; }),
-          motifs: motifs.map(function(m){ return m.etiq + ' : ' + m.de + ' → ' + m.vers; }),
-          averifier: averifier.concat(horsResp), statuts: listeTrans, ignores: ignores, detail: detail.slice(0, 300) });
-        await storageSet('ilekJournal', JSON.stringify({ items: items.slice(0, 20) }));
-      }catch(e){ console.warn('Journal Ilek', e); }
-      var bilan = nouveaux.length + ' retiré(s), ' + horsResp.length + ' hors responsabilité, ' + reactives.length + ' redonné(s), ' + motifs.length + ' motif(s) changé(s), ' + averifier.length + ' à vérifier, ' + nbStatutsChanges + ' statut(s) mis à jour';
+      montrer();
+      await ilekJournalAjouter({ fichier: fichier.name, lignes: R.nbLignes, premier: R.premier,
+        nouveaux: nouveaux.map(function(r){ return (r.genre === 'annule' ? 'annulé ' : 'retour ') + r.mois + ' · #' + r.numero + ' ' + r.agent + ' · ' + ilekMotifLib(r.motif); }),
+        reactives: R.redonnes.map(function(r){ return r.etiq + ' → ' + r.vers; }), motifs: R.motifs.map(function(m){ return m.etiq + ' : ' + m.de + ' → ' + m.vers; }),
+        averifier: R.averifier.concat(R.prevenus), statuts: listeTrans, ignores: R.pasConformes.concat(R.introuvables), detail: R.detail.slice(0, 300) });
+      var bilan = R.annules.length + ' annulé(s), ' + R.retours.length + ' retour(s), ' + R.redonnes.length + ' redonné(s), ' + R.prevenus.length + ' prévenu(s), ' + R.decider.length + ' à décider, ' + (R.averifier.length + R.absents.length) + ' à vérifier';
       try{ logAudit('Admin', 'Fichier Ilek appliqué (' + fichier.name + ') : ' + bilan, liste.join(' | ').slice(0, 900)); }catch(e){}
-      adIlek.msg = '✅ Fichier appliqué : ' + bilan + '.' + (okS ? '' : '\n⚠️ Les statuts n\'ont pas pu être enregistrés (les retours, eux, l\'ont été).') + '\n' + liste.join('\n') + '\nTout est gardé dans 📋 Historique.';
-      try{ showToast('🔄 Fichier Ilek appliqué : ' + bilan, averifier.length ? 'warn' : 'ok', 9000); }catch(e){}
+      adIlek.msg = '✅ Fichier appliqué : ' + bilan + '.' + (okS ? '' : '\n⚠️ Les statuts n\'ont pas pu être enregistrés (les retraits, eux, l\'ont été).') + '\n' + liste.join('\n') + '\nTout est gardé dans 📋 Historique.';
+      try{ showToast('🔄 Fichier Ilek appliqué : ' + bilan, (R.decider.length || R.averifier.length) ? 'warn' : 'ok', 9000); }catch(e){}
       if(inp) inp.value = '';
+    }catch(e){ adIlek.msg = '❌ ' + (e && e.message ? e.message : e); }
+    finally{ adIlek.occupe = false; adIlekRafraichir(); }
+  };
+  function adIlekLirePromesse(f){ var p = /\.csv$/i.test(f.name) ? ilekLireCsv(f) : ilekLireXlsx(f); p.catch(function(){}); return p; }
+  // ❓ Les cas « à décider » du dernier fichier lu : deux boutons par contrat. Sans choix, ils reviennent au prochain fichier.
+  function adIlekDecisionsHtml(){
+    var l = adIlek.decisions || []; if(!l.length) return '';
+    return '<div style="margin:6px 0 10px;padding:10px;border:1px solid var(--amber);border-radius:10px;"><div style="font-size:13px;"><b>❓ À décider</b> — rien n\'est fait sans toi. Un contrat laissé sans réponse te sera remontré au prochain fichier.</div>' +
+      l.map(function(d, i){
+        var r = d.row, ou = r.genre === 'annule' ? 'annulé sur la production de ' + r.mois : 'retour sur la paie de ' + r.mois;
+        return '<div style="font-size:12.5px;padding:7px 0;border-top:1px solid var(--border);margin-top:6px;"><b>' + esc(d.etiq) + '</b> · ' + esc(d.lib) + '<br><span style="color:var(--muted);">' + esc(d.pourquoi) + '</span><div style="margin-top:5px;">' +
+          (d.fait ? '<b>' + esc(d.fait) + '</b>' : '<button type="button" class="ct-btn nc" ' + (adIlek.occupe ? 'disabled ' : '') + 'onclick="adIlekDecider(' + i + ',true)">↩️ Retirer (' + esc(ou) + ')</button> <button type="button" class="ct-btn" ' + (adIlek.occupe ? 'disabled ' : '') + 'onclick="adIlekDecider(' + i + ',false)">Laisser à l\'agent</button>') + '</div></div>';
+      }).join('') + '</div>';
+  }
+  window.adIlekDecider = async function(i, retirer){
+    var d = (adIlek.decisions || [])[i]; if(!d || d.fait || adIlek.occupe) return;
+    adIlek.occupe = true;
+    try{
+      window.ilekInvalider();
+      var E1 = await ilekEtatStrict(), S = E1.S, PAYES = E1.PAYES, rows = E1.T.rows.slice();
+      if(retirer){
+        if(PAYES[d.row.mois]){ adIlek.msg = '⚠️ ' + d.row.mois + ' est maintenant coché « payé » : relis le fichier avant de décider.'; return; }
+        if(rows.some(function(x){ return ilekNormNum(x.numero) === ilekNormNum(d.row.numero); })){ d.fait = 'Déjà retiré : rien n\'a été ajouté.'; return; }
+        rows.push(d.row);
+        if(!(await storageSet('ilekRetours', JSON.stringify({ rows: rows })))){ adIlek.msg = '❌ Enregistrement impossible : rien n\'a été changé.'; return; }
+      }
+      S.m[d.k] = Object.assign({}, S.m[d.k] || d.statut, { x: 1 });
+      var ok = await storageSet('ilekStatuts', JSON.stringify({ m: S.m, maj: new Date().toISOString() }));
+      d.fait = retirer ? '✅ Retiré sur ' + d.row.mois : (ok ? '✅ Laissé à l\'agent' : '⚠️ Choix non enregistré : il te sera remontré');
+      await ilekJournalAjouter({ fichier: '❓ Ta décision', nouveaux: retirer ? [d.etiq + ' · ' + d.row.mois] : [], averifier: retirer ? [] : [d.etiq + ' : laissé à l\'agent'] });
+      try{ logAudit('Admin', 'Ilek : ' + d.etiq + (retirer ? ' retiré sur ' + d.row.mois : ' laissé à l\'agent'), d.pourquoi); }catch(e){}
     }catch(e){ adIlek.msg = '❌ ' + (e && e.message ? e.message : e); }
     finally{ adIlek.occupe = false; adIlekRafraichir(); }
   };
