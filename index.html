@@ -3678,7 +3678,7 @@ async function tryDeviceGateAdmin(){
 // Identifiant de version de CE fichier — change à chaque fois qu'une nouvelle version est donnée à
 // l'admin. Sert uniquement à repérer, dans Admin → Vue d'ensemble, quels agents utilisent encore une
 // ancienne version restée ouverte (elle n'affecte aucun calcul).
-const APP_VERSION = '2026-12-23-r446';
+const APP_VERSION = '2026-12-23-r448';
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // ⓘ ADMIN ALLÉGÉ (r227) — les explications passent en info-bulle
@@ -33817,14 +33817,49 @@ function billingLibelleProduit(produit){ return produit === 'energie' ? 'Énergi
 // r446 — Contrats, annulés et retours d'ÉNERGIE (ilek et Ohm) : mêmes tableaux à l'écran de l'admin et dans les documents de l'agent.
 const BILLING_ENERGIE_TYPES = { electricite: 'Électricité', gaz: 'Gaz', dual: 'Dual (élec. + gaz)' };
 function billingFournisseurTxt(x){ return x.fournisseur === 'Ohm' ? '🔵 Ohm' + (x.offre ? ' ' + x.offre : '') : '🟢 ilek'; }
+// r447 — Statut réel d'un contrat d'énergie : validé, annulé, en retour (avec le motif) ou non conforme.
+function billingEnergieStatut(c){
+  if(c.statut === 'non_conforme') return { t: 'NON CONFORME', coul: 'var(--amber)', etat: 'nc' };
+  const p = c.pertes || [];
+  if(!p.length) return { t: 'Validé', coul: 'var(--green)', etat: 'ok' };
+  const mot = x => (x.genre === 'annule' ? 'Annulé' : 'Retour') + ' : ' + x.motif + (x.genre === 'annule' ? '' : ' (retiré en ' + billingMonthLabel(x.mois).split(' ')[0] + ')');
+  const tout = p.find(x => x.quoi === 'tout'), g = p.find(x => x.quoi === 'gaz'), el = p.find(x => x.quoi === 'elec');
+  if(tout) return { t: mot(tout), coul: 'var(--red)', etat: 'perdu' };
+  if(g && el) return { t: g.genre === el.genre && g.motif === el.motif && g.mois === el.mois ? mot(g) : 'Élec. ' + mot(el).toLowerCase() + ' · Gaz ' + mot(g).toLowerCase(), coul: 'var(--red)', etat: 'perdu' };
+  return { t: g ? 'Gaz ' + mot(g).toLowerCase() + ' · Élec. validée' : 'Élec. ' + mot(el).toLowerCase() + ' · Gaz validé', coul: 'var(--amber)', etat: 'partiel' };
+}
+// r447 — Vendu, annulé, net, retours, payé : écrit en clair au-dessus de la liste. Mêmes chiffres que la paie.
+function billingEnergieNetHTML(d, e){
+  if(e.enPts && e.pts) return '';   // r448 : les cases du haut disent déjà tout
+  const x = e.d || {}, nb = n => String(Math.round(n * 10) / 10).replace('.', ','), div = x.diviseur || 1, mois = billingMonthLabel(d.monthVal).split(' ')[0];
+  const som = g => e.retours.filter(r => r.genre === g).reduce((t, r) => t + r.energies, 0) / div;
+  const v = x.energies || 0, an = som('annule'), re = som('retour'), pl = n => n > 1 ? 's' : '';
+  const l = (t, val, o) => `<tr${o && o.top ? ' style="border-top:2px solid var(--border);"' : ''}><td style="padding:5px 0; ${o && o.gras ? 'font-weight:800;' : ''} ${o && o.rouge ? 'color:var(--red);' : ''}">${t}</td><td style="text-align:right; font-weight:800; ${o && o.gras ? 'font-size:17px; color:var(--green);' : (o && o.rouge ? 'color:var(--red);' : '')}">${val}</td></tr>`;
+  return `<div style="margin:8px 0 14px; padding:12px 16px; border-radius:11px; background:var(--panel2); border:1px solid var(--border);"><table style="width:100%; border-collapse:collapse;">
+    ${l(`Énergies vendues en ${escapeHtml(mois)} <span style="font-size:11px; color:var(--muted);">(un dual compte pour 2, sans les non conformes)</span>`, nb(v))}
+    ${l(`− Annulées <span style="font-size:11px;">(perdues avant d'être payées)</span>`, '−' + nb(an), { rouge: 1 })}
+    ${l(`= Net de ${escapeHtml(mois)}`, nb(v - an), { gras: 1, top: 1 })}
+    ${l(`− Retours <span style="font-size:11px;">(vendues un mois d'avant, déjà payées)</span>`, '−' + nb(re), { rouge: 1 })}
+    ${l('= Énergies payées', nb(x.nets || 0), { gras: 1, top: 1 })}
+  </table></div>`;
+}
+// r448 — Le même cadre en POINTS (depuis décembre), comparé à l'objectif. Mêmes points que la paie.
+function billingPts(n){ return ptsAff(n) + ' pt' + (Math.abs(n) > 1 ? 's' : ''); }
+// Contrats entièrement perdus (un dual dont une seule énergie est perdue reste un contrat).
+function billingEnergieNbPerdus(e){
+  const g = {}; let n = 0;
+  e.retours.forEach(r => { if(!r.cle){ n++; return; } const x = g[r.cle] = g[r.cle] || { n: 0, max: r.dual ? 2 : 1 }; x.n += r.energies; });
+  return n + Object.keys(g).filter(k => g[k].n >= g[k].max).length;
+}
 function billingEnergieContratsHTML(d, e){
   let html = `<div class="section-title" style="margin-top:10px; font-size:15px;">Production énergie — ${e.contrats.length} contrat${e.contrats.length>1?'s':''}</div>`;
-  if(!e.contrats.length) return html + `<div class="empty" style="margin:10px 0;">Aucun contrat d'énergie (ilek ou Ohm) pour ${escapeHtml(d.agent)} sur ${escapeHtml(d.monthVal)}.</div>`;
-  html += '<div style="overflow-x:auto;"><table class="salary-table"><thead><tr><th>#</th><th>Date</th><th>Fournisseur</th><th>Énergie</th><th>Client</th><th>N° contrat</th><th>Statut</th></tr></thead><tbody>';
+  if(!e.contrats.length) return html + `<div class="empty" style="margin:10px 0;">Aucun contrat d'énergie (ilek ou Ohm) pour ${escapeHtml(d.agent)} sur ${escapeHtml(d.monthVal)}.</div>` + (e.retours.length ? billingEnergieNetHTML(d, e) : '');
+  html += billingEnergieNetHTML(d, e);
+  html += '<div style="overflow-x:auto;"><table class="salary-table"><thead><tr><th>#</th><th>Date</th><th>Fournisseur</th><th>Énergie</th><th>Client</th><th>N° contrat</th><th>Statut</th>' + (e.enPts ? '<th>Points</th>' : '') + '</tr></thead><tbody>';
   e.contrats.forEach((c, i) => {
-    const bad = c.statut === 'non_conforme';
+    const st = billingEnergieStatut(c), fond = st.etat === 'perdu' ? 'rgba(229,72,77,0.10)' : (st.etat === 'ok' ? '' : 'rgba(235,150,50,0.12)');
     const num = c.numero + (c.numeroGaz ? ' / ' + c.numeroGaz : '') + (c.fournisseur === 'Ohm' && c.refClient ? ' · ' + c.refClient : '');
-    html += `<tr${bad ? ' style="background:rgba(235,150,50,0.12);"' : ''}><td>${i + 1}</td><td>${escapeHtml(c.date)}</td><td>${escapeHtml(billingFournisseurTxt(c))}</td><td>${escapeHtml(BILLING_ENERGIE_TYPES[c.type] || c.type)}</td><td>${escapeHtml(c.nom)}</td><td>${escapeHtml(num)}</td><td style="white-space:nowrap; font-weight:${bad ? 800 : 600}; color:${bad ? 'var(--amber)' : 'var(--green)'};">${bad ? 'NON CONFORME' : 'Validé'}</td></tr>`;
+    html += `<tr${fond ? ` style="background:${fond};"` : ''}><td>${i + 1}</td><td style="white-space:nowrap;">${escapeHtml(c.date)}</td><td>${escapeHtml(billingFournisseurTxt(c))}</td><td>${escapeHtml(BILLING_ENERGIE_TYPES[c.type] || c.type)}</td><td>${escapeHtml(c.nom)}</td><td>${escapeHtml(num)}</td><td style="font-weight:${st.etat === 'ok' ? 600 : 800}; color:${st.coul};">${escapeHtml(st.t).replace(' · ', '<br>')}</td>${e.enPts ? `<td style="white-space:nowrap; font-weight:800; color:${c.pts ? (c.pts < c.ptsBrut ? 'var(--amber)' : 'var(--green)') : 'var(--red)'};">${c.pts ? '+' : ''}${ptsAff(c.pts)}</td>` : ''}</tr>`;
   });
   return html + '</tbody></table></div>';
 }
@@ -33833,11 +33868,24 @@ function billingEnergieRetiresHTML(d, e, genre){
   let html = `<div class="section-title" style="margin-top:26px; font-size:15px; color:var(--red);">${an ? 'Annulés énergie' : 'Retours énergie'}</div>`;
   if(!l.length) return html + `<div class="empty" style="margin:10px 0;">Aucun ${an ? 'annulé' : 'retour'} énergie (ilek ou Ohm) pour ${escapeHtml(d.agent)} sur ${escapeHtml(d.monthVal)}. ✅</div>`;
   html += `<div class="section-sub">${n} énergie${n>1?'s':''} ${an ? `annulée${n>1?'s':''} : contrat${l.length>1?'s':''} perdu${l.length>1?'s':''} avant d'être payé${l.length>1?'s':''}` : `en retour : contrat${l.length>1?'s':''} déjà payé${l.length>1?'s':''}, perdu${l.length>1?'s':''} ensuite`}, ${div === 1 ? '1 pour 1' : '÷ ' + div}.</div>`;
-  html += '<div style="overflow-x:auto;"><table class="salary-table"><thead><tr><th>#</th><th>Client</th><th>Fournisseur</th><th>Énergie</th><th>N° contrat</th><th>Vendu en</th><th>Motif</th></tr></thead><tbody>';
+  html += '<div style="overflow-x:auto;"><table class="salary-table"><thead><tr><th>#</th><th>Client</th><th>Fournisseur</th><th>Énergie</th><th>N° contrat</th><th>Vendu en</th><th>Motif</th>' + (e.enPts ? '<th>Points</th>' : '') + '</tr></thead><tbody>';
   l.forEach((r, i) => {
-    html += `<tr><td>${i + 1}</td><td>${escapeHtml(r.nom)}</td><td>${escapeHtml(billingFournisseurTxt(r))}</td><td>${escapeHtml(BILLING_ENERGIE_TYPES[r.type] || r.type || '—')}</td><td>${escapeHtml(r.numero)}</td><td>${escapeHtml(r.vendu || '—')}</td><td>${escapeHtml(r.motif || '—')}</td></tr>`;
+    html += `<tr><td>${i + 1}</td><td>${escapeHtml(r.nom)}</td><td>${escapeHtml(billingFournisseurTxt(r))}</td><td>${escapeHtml(BILLING_ENERGIE_TYPES[r.type] || r.type || '—')}</td><td>${escapeHtml(r.numero)}</td><td>${escapeHtml(r.vendu || '—')}</td><td>${escapeHtml(r.motif || '—')}</td>${e.enPts ? `<td style="font-weight:800; color:var(--red);">−${ptsAff(r.pts)}</td>` : ''}</tr>`;
   });
   return html + '</tbody></table></div>';
+}
+// r448 — Ce qui est fait : contrats ET points. Ce qui est à faire : points seulement.
+function billingEnergieCases(d, e, agent){
+    const valides = e.contrats.filter(c => c.statut === 'conforme');
+    const ob = Number(((d.salary || {}).status || {}).objectif) || 0, tot = Number(e.pts.total) || 0, as = Number(e.pts.assistances) || 0;
+    const pt = x => `${ptsAff(x)} point${Math.abs(x) >= 2 ? 's' : ''}`, deux = (n, x) => `${ptsAff(n)} contrat${n >= 2 ? 's' : ''}<br>${pt(x)}`;
+    const vendus = valides.length + as, perdus = billingEnergieNbPerdus(e), dont = as ? `dont ${ptsAff(as)} assistance${as >= 2 ? 's' : ''}` : '';
+    const cards = [];
+    cards.push({ lbl: agent ? '✅ Tu as vendu' : '✅ Vendu', val: deux(vendus, e.pts.energieBrut + e.pts.assistance), sub: dont, color: 'var(--green)' },
+      { lbl: agent ? '❌ Tu as perdu' : '❌ Perdu', val: deux(perdus, e.pts.energieRetires), sub: '', color: 'var(--red)' },
+      { lbl: agent ? '👉 Il te reste' : '👉 Il reste', val: deux(Math.max(0, vendus - perdus), tot), sub: '', color: 'var(--text)' });
+    if(ob) cards.push({ lbl: agent ? '🎯 Tu dois faire' : '🎯 Objectif', val: pt(ob), sub: 'dans le mois', color: 'var(--text)' }, tot >= ob ? { lbl: '🎉 Objectif atteint', val: tot > ob ? '+' + pt(tot - ob) : 'Bravo', sub: '', color: 'var(--green)' } : { lbl: agent ? '⏳ Il te manque' : '⏳ Il manque', val: pt(ob - tot), sub: "pour l'objectif", color: 'var(--amber)' });
+    return cards;
 }
 function billingEnergieSheetHTML(d){
   const e = d.energie || { d: {}, contrats: [], retours: [] };
@@ -33860,7 +33908,12 @@ function billingEnergieSheetHTML(d){
     { lbl: 'Annulés et retours', val: retEn, sub: `${nbAn} annulée${nbAn>1?'s':''} · ${retEn - nbAn} en retour`, color: 'var(--red)' },
     { lbl: 'Salaire net réel', val: fmt(d.salary.total) + ' DH', sub: `brut ${fmt(d.salary.brut)} DH − retenues ${fmt(d.salary.deductions.total)} DH`, color: d.salary.total >= 0 ? 'var(--green)' : 'var(--red)' }
   ];
-  html += '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(190px,1fr)); gap:12px; margin-bottom:18px;">';
+  if(e.enPts && e.pts){
+    const sal = cards[3]; cards.length = 0;
+    billingEnergieCases(d, e, true).forEach(c => cards.push(c));
+    cards.push(Object.assign({}, sal, { lbl: '💰 Ton salaire' }));
+  }
+  html += '<div style="display:grid; grid-template-columns:repeat(' + (e.enPts && e.pts ? '3,1fr' : 'auto-fit,minmax(190px,1fr)') + '); gap:12px; margin-bottom:18px;">';
   cards.forEach(c => {
     html += `<div style="padding:14px; border-radius:10px; background:var(--panel2); border:1px solid var(--border);">
       <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.5px; color:var(--muted); font-weight:700;">${c.lbl}</div>
@@ -33873,7 +33926,7 @@ function billingEnergieSheetHTML(d){
   html += billingEnergieContratsHTML(d, e) + billingEnergieRetiresHTML(d, e, 'annule') + billingEnergieRetiresHTML(d, e, 'retour');
 
   html += `<div class="section-title" style="margin-top:26px; font-size:15px;">${billingSalaireTitre(d)}</div>`;
-  html += `<div style="margin-bottom:14px; padding:14px 16px; border-radius:11px; background:var(--panel2); border:1px solid var(--border);">
+  if(!(e.enPts && e.pts)) html += `<div style="margin-bottom:14px; padding:14px 16px; border-radius:11px; background:var(--panel2); border:1px solid var(--border);">
       <div style="font-size:12px; text-transform:uppercase; letter-spacing:0.5px; color:var(--muted); font-weight:700; margin-bottom:10px;">① Combien d'énergies sont payées</div>
       <table style="width:100%; border-collapse:collapse;">
         <tr><td style="padding:4px 0;">Énergies validées ce mois <span style="font-size:11px; color:var(--muted);">(un dual compte pour 2)</span></td><td style="text-align:right; font-weight:700;">${x.energies || 0}</td></tr>
@@ -33887,7 +33940,7 @@ function billingEnergieSheetHTML(d){
   const iSal = full.indexOf('② Ce que ça donne en salaire');
   if(iSal >= 0){
     const iDebut = full.lastIndexOf('<div style="font-size:12px; text-transform:uppercase', iSal);
-    html += full.slice(iDebut >= 0 ? iDebut : iSal);
+    html += (e.enPts && e.pts) ? full.slice(iDebut >= 0 ? iDebut : iSal).replace('② Ce que ça donne', 'Ce que ça donne') : full.slice(iDebut >= 0 ? iDebut : iSal);
   }
   return html;
 }
@@ -34096,7 +34149,7 @@ function billingAgentSheetHTML(d, forImage){
   // --- r446 : énergie (ilek et Ohm), écran de l'admin seulement (l'agent a son document « énergie » à part)
   if(!forImage){
     if(d.energieErreur) html += `<div class="empty" style="margin:26px 0 10px;">⚠️ Contrats d'énergie : lecture impossible. Recharge la page.</div>`;
-    else if(d.energieVue) html += `<div style="margin-top:30px; padding-top:16px; border-top:2px solid #22c55e;"><div style="font-size:16px; font-weight:800; margin-bottom:6px;">⚡ Énergie (ilek et Ohm)</div>${billingEnergieContratsHTML(d, d.energieVue)}${billingEnergieRetiresHTML(d, d.energieVue, 'annule')}${billingEnergieRetiresHTML(d, d.energieVue, 'retour')}</div>`;
+    else if(d.energieVue) html += `<div style="margin-top:30px; padding-top:16px; border-top:2px solid #22c55e;"><div style="font-size:16px; font-weight:800; margin-bottom:6px;">⚡ Énergie (ilek et Ohm)</div>${(d.energieVue.enPts && d.energieVue.pts) ? '<div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:10px 0 16px;">' + billingEnergieCases(d, d.energieVue, false).map(c => `<div style="padding:14px; border-radius:10px; background:var(--panel2); border:1px solid var(--border);"><div style="font-size:11px; text-transform:uppercase; letter-spacing:0.5px; color:var(--muted); font-weight:700;">${c.lbl}</div><div style="font-size:21px; font-weight:800; margin-top:5px; color:${c.color};">${c.val}</div><div style="font-size:11.5px; color:var(--muted); margin-top:3px;">${escapeHtml(c.sub)}</div></div>`).join('') + '</div>' : ''}${billingEnergieContratsHTML(d, d.energieVue)}${billingEnergieRetiresHTML(d, d.energieVue, 'annule')}${billingEnergieRetiresHTML(d, d.energieVue, 'retour')}</div>`;
   }
 
   // --- Décomposition du salaire
@@ -34269,19 +34322,20 @@ function billingAgentCSV(d, produit){
     const x = e.d || {};
     const TYPES = { electricite: 'Electricite', gaz: 'Gaz', dual: 'Dual (elec. + gaz)' };
     csv += 'PRODUCTION ENERGIE DU MOIS\n';
-    csv += 'N;Date;Fournisseur;Energie;Client;Numero de contrat;Statut\n';
+    csv += 'N;Date;Fournisseur;Energie;Client;Numero de contrat;Statut' + (e.enPts ? ';Points' : '') + '\n';
     const four = z => z.fournisseur === 'Ohm' ? 'Ohm' + (z.offre ? ' ' + z.offre : '') : 'ilek';
     e.contrats.forEach((c, i) => {
-      csv += [i + 1, cell(c.date), cell(four(c)), cell(TYPES[c.type] || c.type), cell(c.nom), cell(c.numero + (c.numeroGaz ? ' / ' + c.numeroGaz : '') + (c.fournisseur === 'Ohm' && c.refClient ? ' - ' + c.refClient : '')), c.statut === 'non_conforme' ? 'NON CONFORME' : 'Valide'].join(';') + '\n';
+      csv += [i + 1, cell(c.date), cell(four(c)), cell(TYPES[c.type] || c.type), cell(c.nom), cell(c.numero + (c.numeroGaz ? ' / ' + c.numeroGaz : '') + (c.fournisseur === 'Ohm' && c.refClient ? ' - ' + c.refClient : '')), cell(billingEnergieStatut(c).t)].concat(e.enPts ? [ptsAff(c.pts)] : []).join(';') + '\n';
     });
     csv += `\nEnergies validees (un dual = 2);${x.energies || 0}\n`;
     [['ANNULES ENERGIE (perdus avant d etre payes)', 'annule'], ['RETOURS ENERGIE (deja payes, perdus ensuite)', 'retour']].forEach(g => {
-      csv += '\n' + g[0] + '\nN;Client;Fournisseur;Energie;Numero de contrat;Vendu en;Motif\n';
+      csv += '\n' + g[0] + '\nN;Client;Fournisseur;Energie;Numero de contrat;Vendu en;Motif' + (e.enPts ? ';Points' : '') + '\n';
       e.retours.filter(r => r.genre === g[1]).forEach((r, i) => {
-        csv += [i + 1, cell(r.nom), cell(four(r)), cell(TYPES[r.type] || r.type), cell(r.numero), cell(r.vendu), cell(r.motif)].join(';') + '\n';
+        csv += [i + 1, cell(r.nom), cell(four(r)), cell(TYPES[r.type] || r.type), cell(r.numero), cell(r.vendu), cell(r.motif)].concat(e.enPts ? ['-' + ptsAff(r.pts)] : []).join(';') + '\n';
       });
     });
-    csv += `\nAnnules et retours (energies);${x.retoursEnergies || 0}\nDiviseur;${(x.diviseur || 1) === 1 ? '1:1' : '/' + x.diviseur}\nEnergies payees;${String(Math.round((x.nets || 0) * 10) / 10).replace('.', ',')}\n`;
+    if(e.enPts && e.pts) csv += '\nPOINTS DU MOIS\n' + billingEnergieCases(d, e, true).map(c => cell(c.lbl.replace(/^[^A-Za-zÀ-ÿ]+/, '')) + ';' + cell(c.val.replace('<br>', ' / '))).join('\n') + '\n';
+    else csv += `\nAnnules et retours (energies);${x.retoursEnergies || 0}\nDiviseur;${(x.diviseur || 1) === 1 ? '1:1' : '/' + x.diviseur}\nEnergies payees;${String(Math.round((x.nets || 0) * 10) / 10).replace('.', ',')}\n`;
   } else {
     csv += 'PRODUCTION ASSISTANCE DU MOIS\n';
     csv += 'N;Date;Produit;Client;Reference;Numero de contrat;Statut\n';
@@ -34387,7 +34441,7 @@ async function downloadAllBillingAgentsCSV(produitDemande){
 // separement, donc jamais divergent de ce qui est affiche a l'ecran) en plusieurs images de taille
 // raisonnable — une pour l'entete, une ou plusieurs pour les contrats, une ou plusieurs pour les
 // retours, une pour le detail du salaire — au lieu d'une seule image geante.
-const BILLING_PDF_ROWS_PER_PAGE = 30;
+const BILLING_PDF_ROWS_PER_PAGE = 100000;   // r447 : le découpage se fait dans billingPagesLisibles, selon la hauteur réelle
 
 // Redecoupe une section de tableau (contrats OU retours) en plusieurs pages d'au plus `rowsPerPage`
 // lignes. Ne touche a AUCUNE donnee : redistribue le HTML de chaque ligne deja genere, a l'identique.
@@ -34438,6 +34492,35 @@ function billingAgentSheetPdfPages(d, produit){
   ];
 }
 
+// r447 — Regroupe les morceaux (en-tête, tableaux, salaire) en pages lisibles : une seule si tout tient, plusieurs sinon.
+const BILLING_PAGE_LARGEUR = 1000, BILLING_PAGE_HAUTEUR = 1450;
+function billingPagesLisibles(d, produit){
+  const mes = h => mesurerBlocExport(h, BILLING_PAGE_LARGEUR), pages = [];
+  let cur = '', h = 0;
+  const suivante = () => { if(cur) pages.push(cur); cur = ''; h = 0; };
+  billingAgentSheetPdfPages(d, produit).forEach(m => {
+    let hm = mes(m);
+    if(h + hm <= BILLING_PAGE_HAUTEUR){ cur += m; h += hm; return; }
+    const corps = m.match(/<tbody>([\s\S]*?)<\/tbody>/), lignes = corps && m.indexOf('salary-table') >= 0 && m.indexOf('②') < 0 && m.indexOf('<thead>') >= 0 ? corps[1].match(/<tr[\s\S]*?<\/tr>/g) : null;
+    const iT = m.indexOf('<div style="overflow-x:auto;">');
+    if(!lignes || lignes.length < 2 || iT < 0){ suivante(); cur = m; h = hm; return; }
+    // Tableau trop long : on remplit la page, puis on continue sur la suivante avec « suite ».
+    const avant = m.slice(0, iT), tete = m.match(/<thead>[\s\S]*?<\/thead>/)[0], titre = (avant.match(/<div class="section-title"[^>]*>([\s\S]*?)<\/div>/) || ['', ''])[1];
+    const monter = (l, debut) => (debut ? avant : `<div class="section-title" style="margin-top:10px; font-size:15px;">${titre} (suite)</div>`) + `<div style="overflow-x:auto;"><table class="salary-table">${tete}<tbody>${l.join('')}</tbody></table></div>`;
+    let i = 0;
+    while(i < lignes.length){
+      const min = Math.min(4, lignes.length - i);
+      let n = lignes.length - i;
+      while(n > min && h + mes(monter(lignes.slice(i, i + n), i === 0)) > BILLING_PAGE_HAUTEUR) n--;
+      if(cur && h + mes(monter(lignes.slice(i, i + n), i === 0)) > BILLING_PAGE_HAUTEUR){ suivante(); continue; }
+      const bloc = monter(lignes.slice(i, i + n), i === 0);
+      cur += bloc; h += mes(bloc); i += n;
+      if(i < lignes.length) suivante();
+    }
+  });
+  suivante();
+  return pages;
+}
 async function exportBillingAgentImage(produitDemande){
   const d0 = BILLING_LAST_SHEET;
   if(!d0){ uiAlert('Affiche d\'abord le tableau d\'un agent.'); return; }
@@ -34445,16 +34528,21 @@ async function exportBillingAgentImage(produitDemande){
   const liste = billingProduitsPour(d, produitDemande);
   if(!liste.length){ billingAlerteSansProduit(d, produitDemande); return; }
   for(const produit of liste){
-    const html = produit === 'energie' ? billingEnergieSheetHTML(d) : billingAgentSheetHTML(d, true);
-    await captureBlockToImage({
-      innerHTML: `<div style="font-size:0;"></div>` + html,
-      width: 1000,
-      title: `${d.agent} — ${billingMonthLabel(d.monthVal)}`,
-      badge: `Paie — ${billingLibelleProduit(produit).toLowerCase()}`,
-      badgeColor: '#c9a870',
-      caption: `Salaire net réel : ${Math.round(d.salary.total).toLocaleString('fr-FR')} DH`,
-      filename: `${d.agent.replace(/\s+/g, '_')}_${d.monthVal}_paie_${billingSuffixeProduit(produit)}.png`
-    });
+    const pages = billingPagesLisibles(d, produit);
+    for(let i = 0; i < pages.length; i++){
+      await captureBlockToImage({
+        innerHTML: `<div style="font-size:0;"></div>` + pages[i],
+        width: BILLING_PAGE_LARGEUR,
+        title: `${d.agent} — ${billingMonthLabel(d.monthVal)}`,
+        badge: `Paie — ${billingLibelleProduit(produit).toLowerCase()}`,
+        badgeColor: '#c9a870',
+        caption: `Salaire net réel : ${Math.round(d.salary.total).toLocaleString('fr-FR')} DH`,
+        pageInfo: pages.length > 1 ? `image ${i+1}/${pages.length}` : '',
+        hq: true,
+        filename: `${d.agent.replace(/\s+/g, '_')}_${d.monthVal}_paie_${billingSuffixeProduit(produit)}${pages.length > 1 ? `_${i+1}sur${pages.length}` : ''}.png`
+      });
+      if(i < pages.length - 1) await new Promise(r => setTimeout(r, 600));
+    }
   }
 }
 
@@ -34462,7 +34550,7 @@ async function exportBillingAgentImage(produitDemande){
 async function billingGenererPdf(d, produit, majTexte){
   await ensureJsPDF();
   const { jsPDF } = window.jspdf;
-  const pages = billingAgentSheetPdfPages(d, produit);
+  const pages = billingPagesLisibles(d, produit);
   let pdf = null;
   for(let p = 0; p < pages.length; p++){
     if(majTexte) majTexte(p, pages.length);
@@ -34474,15 +34562,13 @@ async function billingGenererPdf(d, produit, majTexte){
       badgeColor: '#c9a870',
       caption: `Salaire net réel : ${Math.round(d.salary.total).toLocaleString('fr-FR')} DH`,
       pageInfo: pages.length > 1 ? `page ${p+1}/${pages.length}` : '',
-      densite: 2.4
+      densite: 3
     });
     const img = canvas.toDataURL('image/jpeg', 0.94);
-    const w = canvas.width, h = canvas.height;
-    if(p === 0){
-      pdf = new jsPDF({ orientation: w >= h ? 'landscape' : 'portrait', unit: 'px', format: [w, h], compress: true });
-    } else {
-      pdf.addPage([w, h], w >= h ? 'landscape' : 'portrait');
-    }
+    // r447 — page à la largeur d'une feuille A4 : environ 360 points par pouce, le texte reste net.
+    const w = 595.28, h = w * canvas.height / canvas.width;
+    if(p === 0) pdf = new jsPDF({ orientation: w >= h ? 'landscape' : 'portrait', unit: 'pt', format: [w, h], compress: true });
+    else pdf.addPage([w, h], w >= h ? 'landscape' : 'portrait');
     pdf.addImage(img, 'JPEG', 0, 0, w, h, undefined, 'FAST');
   }
   return { pdf, nbPages: pages.length };
@@ -45271,18 +45357,33 @@ async function renderAssistanceHistory(){
     var d = await window.ilekDuMois(agent, mois);
     if(!d) return null;
     var cs = await ilekContratsAgent(agent);
+    // r448 — depuis décembre : points de chaque contrat et de chaque perte, avec les valeurs utilisées par la paie.
+    var enPts = ptsActif(mois), valPts = ptsValeurs(mois), dvPts = d.diviseur || 1;
+    function unitePts(v){ return v && fournisseurDe(v) === 'ohm' && (v.champs || {}).offre === 'weekend' ? valPts.weekend : valPts.energie; }
     var contrats = cs.filter(function(v){ return (v.statut === 'conforme' || v.statut === 'non_conforme') && String((v.champs || {}).date || '').slice(0, 7) === mois; })
-      .map(function(v){ var c = v.champs || {}; return { date: String(c.date || ''), type: String(c.type || ''), nom: [c.nom, c.prenom].filter(Boolean).join(' ') || nomChamps(c), numero: String(c.numero || ''), numeroGaz: String(c.numeroGaz || ''), statut: v.statut, energies: ilekEnergies(v), fournisseur: fournisseurDe(v) === 'ohm' ? 'Ohm' : 'ilek', offre: fournisseurDe(v) === 'ohm' ? (OFFRES_OHM[c.offre] || '') : '', refClient: String(c.refClient || '') }; })
+      .map(function(v){ var c = v.champs || {}; return { date: String(c.date || ''), type: String(c.type || ''), nom: [c.nom, c.prenom].filter(Boolean).join(' ') || nomChamps(c), numero: String(c.numero || ''), numeroGaz: String(c.numeroGaz || ''), statut: v.statut, energies: ilekEnergies(v), fournisseur: fournisseurDe(v) === 'ohm' ? 'Ohm' : 'ilek', offre: fournisseurDe(v) === 'ohm' ? (OFFRES_OHM[c.offre] || '') : '', refClient: String(c.refClient || ''), ptsBrut: enPts && v.statut === 'conforme' ? ptsDuContrat(v) : 0, unite: unitePts(v) }; })
       .sort(function(a, b){ return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
     // r446 — chaque ligne retirée : fournisseur, énergie concernée, mois de vente, et annulé (mois pas encore payé) ou retour (déjà payé).
     var parNum = {}; cs.forEach(function(v){ var c = v.champs || {}; [[c.numero, false], [c.numeroGaz, true]].forEach(function(z){ var k = ilekNormNum(z[0]); if(k && !parNum[k]) parNum[k] = { v: v, gaz: z[1] }; }); });
+    // r447 — ce qui a été perdu sur chaque contrat du mois, même retiré sur un autre mois : donne le vrai statut dans la liste.
+    var toutes = (await ilekRetoursLire()).rows.filter(function(r){ return r.agent === agent; });
+    contrats.forEach(function(c){
+      var ke = ilekNormNum(c.numero), kg = c.type === 'dual' ? ilekNormNum(c.numeroGaz) : ''; c.pertes = [];
+      toutes.forEach(function(r){
+        var k = ilekNormNum(r.numero), quoi = '';
+        if(r.dualDe && (r.dualDe === ke || r.dualDe === kg)) quoi = r.dualDe === ke ? 'gaz' : 'elec';
+        else if(k && (k === ke || k === kg)) quoi = c.type !== 'dual' || Number(r.energies) >= 2 ? 'tout' : (k === kg ? 'gaz' : 'elec');
+        if(quoi) c.pertes.push({ n: Number(r.energies) || 1, quoi: quoi, motif: ilekMotifLib(r.motif) || 'autre', genre: r.genre || (r.mois === mois ? 'annule' : 'retour'), mois: String(r.mois || '') });
+      });
+    });
     var retours = (d.retours || []).map(function(r){
       var t = parNum[ilekNormNum(r.numero)] || (r.dualDe ? parNum[r.dualDe] : null), c = t ? (t.v.champs || {}) : {}, ohm = t ? fournisseurDe(t.v) === 'ohm' : r.fournisseur === 'Ohm';
       var en = ilekNormNom(r.energie), ty = Number(r.energies) >= 2 ? 'dual' : (en.indexOf('gaz') >= 0 ? 'gaz' : (en.indexOf('elec') >= 0 ? 'electricite' : (t && t.gaz ? 'gaz' : (c.type === 'dual' ? 'electricite' : String(c.type || '')))));
       var vm = /^\d{4}-\d{2}$/.test(r.vendu || '') ? r.vendu : String(c.date || '').slice(0, 7);
-      return { nom: String(r.nom || ''), numero: String(r.numero || ''), mois: String(r.mois || ''), energies: Number(r.energies) || 1, motif: ilekMotifLib(r.motif), genre: r.genre === 'annule' ? 'annule' : 'retour', type: ty, vendu: /^\d{4}-\d{2}$/.test(vm) ? vm : '', fournisseur: ohm ? 'Ohm' : 'ilek', offre: ohm ? (OFFRES_OHM[c.offre] || '') : '' };
+      return { cle: t ? String(t.v._key || c.numero || '') : '', dual: c.type === 'dual', pts: ptsArrondi(unitePts(t ? t.v : null) * (Number(r.energies) || 1) / dvPts), nom: String(r.nom || ''), numero: String(r.numero || ''), mois: String(r.mois || ''), energies: Number(r.energies) || 1, motif: ilekMotifLib(r.motif), genre: r.genre || (vm && vm === r.mois ? 'annule' : 'retour'), type: ty, vendu: /^\d{4}-\d{2}$/.test(vm) ? vm : '', fournisseur: ohm ? 'Ohm' : 'ilek', offre: ohm ? (OFFRES_OHM[c.offre] || '') : '' };
     });
-    return { d: d, contrats: contrats, retours: retours };
+    contrats.forEach(function(c){ c.pts = c.ptsBrut ? Math.max(0, ptsArrondi(c.ptsBrut - c.pertes.filter(function(x){ return x.genre === 'annule'; }).reduce(function(t, x){ return t + x.n * c.unite / dvPts; }, 0))) : 0; });
+    return { d: d, contrats: contrats, retours: retours, enPts: enPts, pts: enPts ? await window.pointsDuMois(agent, mois) : null, valAssist: valPts.assistance };
   };
   window.ilekMotifsTexte = function(rows){
     var c = {}; (rows || []).forEach(function(r){ var l = ilekMotifLib(r.motif); if(l) c[l] = (c[l] || 0) + (Number(r.energies) || 1); });
